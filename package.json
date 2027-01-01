@@ -10,12 +10,14 @@
   "devDependencies": {
     "@fontsource/manrope": "^6.0.1",
     "@types/node": "^22.20.8",
+    "@types/three": "^0.188.0",
     "lucide": "^1.98.0",
     "tsx": "^4.23.18",
     "typescript": "^5.9.3",
     "vite": "^7.3.8"
   },
   "dependencies": {
+    "three": "^0.188.0",
     "zod": "^4.6.7"
   }
 }

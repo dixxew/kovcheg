@@ -6,15 +6,30 @@
       name="viewport"
       content="width=device-width, initial-scale=1, viewport-fit=cover"
     />
-    <meta name="theme-color" content="#122637" />
+    <meta name="theme-color" content="#dceaf3" />
     <title>Ковчег · Живая аркология</title>
   </head>
   <body>
-    <canvas aria-label="Долина Ковчега"></canvas>
+    <canvas
+      aria-label="Трёхмерная аркология. Ведите пальцем для поворота, коснитесь этажа для осмотра."
+    ></canvas>
     <main>
       <header>
         <div class="brand">
-          <i data-lucide="mountain-snow"></i>
+          <svg viewBox="0 0 48 48" aria-hidden="true">
+            <rect width="48" height="48" rx="15" fill="#163e47" />
+            <g
+              stroke="#c3f1cb"
+              stroke-width="2.5"
+              stroke-linecap="round"
+              fill="none"
+            >
+              <path
+                d="M10 34V23a14 14 0 0128 0v11M16 34V23a8 8 0 0116 0v11M24 35V22m0 9-5-5m5 1 4-4"
+              />
+            </g>
+            <circle cx="36" cy="12" r="5" fill="#ffa143" />
+          </svg>
           <div>
             <b>Ковчег</b>
             <div id="date"></div>
@@ -28,42 +43,53 @@
         </button>
       </header>
       <div id="stats"></div>
+      <div id="layers" hidden></div>
       <div id="pins"></div>
-      <div id="layers" hidden>
+      <div id="tools">
         <button id="manage"><i data-lucide="layers"></i>Этажи</button>
-        <button id="all">Показать все</button>
-        <button id="turn" aria-label="Сменить ракурс">
+        <button id="tags" hidden aria-label="Подписи объектов">
+          <i data-lucide="tags"></i>
+        </button>
+        <button id="turn" aria-label="Повернуть">
           <i data-lucide="rotate-3d"></i>
         </button>
-      </div>
-      <div id="details" hidden></div>
-      <aside>
-        <button id="plus" aria-label="Приблизить">+</button
-        ><button id="minus" aria-label="Отдалить">−</button
-        ><button id="home" aria-label="Весь город">
+        <button id="minus" aria-label="Отдалить">
+          <i data-lucide="minus"></i>
+        </button>
+        <button id="plus" aria-label="Приблизить">
+          <i data-lucide="plus"></i>
+        </button>
+        <button id="home" aria-label="Исходный ракурс">
           <i data-lucide="scan"></i>
         </button>
-      </aside>
-      <div id="notice"></div>
-      <footer>
-        <div id="time">
-          <button id="pause" aria-label="Пауза">
-            <i data-lucide="pause"></i>
-          </button>
-          <button id="normal">1×</button
-          ><button id="fast" aria-label="Ускорить в 1200 раз">
-            <i data-lucide="fast-forward"></i><span>1200×</span>
-          </button>
-          <button id="skip" aria-label="Пропустить 30 дней">
-            <i data-lucide="calendar-plus"></i>30 дней
-          </button>
-        </div>
-        <nav>
-          <button id="valley"><i data-lucide="trees"></i>Долина</button
-          ><button id="cut"><i data-lucide="layers"></i>Разрез</button
-          ><button id="log"><i data-lucide="book-open"></i>Хроника</button>
-        </nav>
-      </footer>
+      </div>
+      <div id="dock">
+        <div id="details" hidden></div>
+        <div id="notice"></div>
+        <footer>
+          <div id="time">
+            <button id="pause" aria-label="Пауза">
+              <i data-lucide="pause"></i>
+            </button>
+            <button id="normal">1×</button>
+            <button id="fast" aria-label="Ускорить в 1200 раз">
+              <i data-lucide="fast-forward"></i>1200×
+            </button>
+            <button id="skip" aria-label="Пропустить 30 дней">
+              <i data-lucide="calendar-plus"></i>30 дней
+            </button>
+          </div>
+          <nav>
+            <button id="city"><i data-lucide="building-2"></i>Город</button>
+            <button id="cut"><i data-lucide="layers"></i>Разрез</button>
+            <button id="valley"><i data-lucide="trees"></i>Долина</button>
+            <button id="economy">
+              <i data-lucide="sliders-horizontal"></i>Службы
+            </button>
+            <button id="log"><i data-lucide="book-open"></i>Хроника</button>
+          </nav>
+        </footer>
+      </div>
       <section hidden>
         <button id="close" aria-label="Свернуть">
           <i data-lucide="x"></i>

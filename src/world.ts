@@ -1,18 +1,26 @@
+import {
+  balance,
+  policies,
+  floorSite,
+  modes,
+  names,
+  original,
+  project,
+  round,
+  sectorLabel,
+  system,
+  terraceIds,
+  type Works,
+} from './economy'
 export const rules = {
   day: 240000,
   year: 360,
   absence: 7 * 86400000,
   build: 48000,
   fast: 1200,
-  people: 5000,
-  capacity: 5000,
-  power: 60,
-  load: 48,
-  food: 30,
+  ...balance,
   stock: 300,
-  field: 8,
   forest: 270,
-  growth: 10,
 }
 export const projects = [
   [
@@ -74,7 +82,13 @@ export const seasons = ['Весна', 'Лето', 'Осень', 'Зима']
 export function date(day: number) {
   return `${seasons[Math.floor((day % 360) / 90)]} · ${(day % 90) + 1} день · ${Math.floor(day / rules.year) + 1} год`
 }
-type Entry = { day: number; text: string; site: number; root: number }
+type Entry = {
+  day: number
+  text: string
+  site: number
+  root: number
+  sector?: number
+}
 type Job = { kind: number; site: number; left: number; root: number }
 export function fresh(now = Date.now()) {
   return {
@@ -86,6 +100,11 @@ export function fresh(now = Date.now()) {
     part: 0,
     people: rules.people,
     stock: rules.stock,
+    sectors: original(),
+    policies: [1, 1, 1],
+    works: null as Works | null,
+    materials: 160,
+    science: 20,
     slots: [] as number[],
     upgrades: [] as number[],
     job: null as Job | null,
@@ -110,33 +129,8 @@ export function fresh(now = Date.now()) {
 }
 export type World = ReturnType<typeof fresh>
 export function stats(w: World) {
-  const count = (i: number) =>
-    w.slots.filter((k) => k === i).length + Number(w.upgrades.includes(i))
-  const extra = (w.people - rules.people) / 100
-  const capacity = rules.capacity + 600 * count(2),
-    power = rules.power + 18 * count(3)
-  const load =
-    rules.load -
-    (w.club === 2 ? 3 : 0) +
-    extra +
-    5 * count(0) +
-    9 * count(1) -
-    7 * count(4) +
-    2 * count(5)
-  const food = rules.food + 12 * count(1),
-    need = w.people / 100,
-    imports = Math.max(0, need - food)
-  const fields = Math.ceil(imports / rules.field)
-  const happy = Math.min(
-    100,
-    72 +
-      12 * count(0) +
-      7 * count(5) +
-      (capacity > w.people ? 6 : 0) +
-      (w.club === 1 ? 4 : 0) +
-      (w.route === 1 ? 3 : 0) -
-      (load > power ? 10 : 0),
-  )
+  const { capacity, power, load, food, need, imports, happy } = system(w)
+  const fields = Math.min(3, Math.ceil(imports / rules.field))
   return { capacity, power, load, food, need, imports, fields, happy }
 }
 export function stage(w: World, i: number) {
@@ -158,7 +152,7 @@ function note(w: World, text: string, site: number, root = w.log.length) {
   return root
 }
 export function reason(w: World, site: number, kind: number) {
-  if (w.job) return 'Бригада занята до окончания текущей стройки.'
+  if (w.job || w.works) return 'Бригада занята до окончания текущей стройки.'
   if (site < 6 && w.upgrades.includes(site))
     return 'Секция уже модернизирована.'
   if (!w.slots.length && (site !== 6 || kind > 2))
@@ -178,6 +172,71 @@ export function build(w: World, site: number, kind: number) {
   )
   w.job = { kind, site, left: rules.build, root }
 }
+function sectorNote(w: World, id: number, text: string, root = w.log.length) {
+  const site = floorSite(Math.floor(id / 8) + 1)
+  note(w, sectorLabel(id) + ' · ' + text, site, root)
+  w.log[w.log.length - 1].sector = id
+  return root
+}
+export function setPolicy(w: World, id: number, value: number) {
+  const policy = policies[id]
+  if (!policy?.options[value] || w.policies[id] === value) return
+  w.policies[id] = value
+  note(w, policy.name + ' · ' + policy.options[value], [2, 3, 4][id])
+}
+export function setMode(w: World, id: number, mode: number) {
+  const s = w.sectors[id]
+  if (
+    !s ||
+    s.kind < 0 ||
+    w.works?.id === id ||
+    modes[mode] === undefined ||
+    mode === s.mode
+  )
+    return
+  s.mode = mode
+  const root = sectorNote(
+    w,
+    id,
+    names[s.kind] + ' · ' + modes[mode].toLowerCase() + ' режим.',
+  )
+  landUse(w, root)
+}
+export function commission(w: World, id: number, kind: number) {
+  if (!w.sectors[id] || terraceIds.includes(id) || names[kind] === undefined)
+    return
+  const { why, cost, science, duration, upgrade } = project(w, id, kind)
+  if (why) return
+  const root = sectorNote(
+    w,
+    id,
+    (upgrade ? 'Расширяем сектор · ' : 'Перепланировка · ') + names[kind],
+  )
+  w.materials = round(w.materials - cost)
+  w.science = round(w.science - science)
+  w.works = { id, kind, left: duration, duration, cost, science, root }
+}
+export function cancelWorks(w: World) {
+  const j = w.works
+  if (!j) return
+  w.materials = round(w.materials + j.cost)
+  w.science = round(w.science + j.science)
+  sectorNote(w, j.id, 'Проект отменён. Материалы вернулись на склад.', j.root)
+  w.works = null
+}
+function finishWorks(w: World, j: Works) {
+  const { target } = project(w, j.id, j.kind)
+  w.sectors[j.id] = target
+  w.works = null
+  if (j.kind === 2) w.housingRoot = j.root
+  sectorNote(
+    w,
+    j.id,
+    names[j.kind] + ' · Уровень ' + target.level + '. Сектор открыт.',
+    j.root,
+  )
+  landUse(w, j.root)
+}
 export const choices = [
   ['Что вернём реке?', 'Восстановить пойму', 'Оставить сухой луг'],
   [
@@ -190,11 +249,42 @@ export const choices = [
     'К школе · +3 к благополучию',
     'К складам · +50 т в запас',
   ],
+  [
+    'У лаборатории готова новая мембрана. Где её испытать?',
+    'В парке · +3 к благополучию',
+    'На заводе · +60 материалов',
+  ],
+  [
+    'Студенты собрали архив города. Что открыть?',
+    'Публичную библиотеку · +4 к благополучию',
+    'Исследовательское бюро · +60 исследований',
+  ],
+  [
+    'Остался лишний урожай. Кому его передать?',
+    'Обменять 100 т на 80 материалов',
+    'Оставить еду в резерве',
+  ],
+  [
+    'Пойма стала частью леса. Как будем за ней наблюдать?',
+    'Станция наблюдений · +40 исследований',
+    'Маршрут для экскурсий · +30 материалов',
+  ],
 ]
+const council = ['membrane', 'archive', 'harvest', 'wildlife']
 export function pending(w: World) {
   if (w.flood === 0 && w.land[0] >= 0) return 0
   if (w.club === 0 && w.day >= 7 && w.slots.length) return 1
   if (w.route === 0 && w.day >= 30 && w.slots.length) return 2
+  if (w.science >= 60 && w.day >= 20 && !w.flags.includes('membrane')) return 3
+  if (
+    w.day >= 90 &&
+    w.sectors.some((s) => s.kind === 7) &&
+    !w.flags.includes('archive')
+  )
+    return 4
+  if (w.stock >= 400 && !w.flags.includes('harvest')) return 5
+  if (w.flood === 1 && stage(w, 0) === 4 && !w.flags.includes('wildlife'))
+    return 6
   return -1
 }
 export function decide(w: World, id: number, value: number) {
@@ -212,9 +302,39 @@ export function decide(w: World, id: number, value: number) {
     w.routeDay = w.day
     if (value === 2) w.stock += 50
   }
-  note(w, choices[id][value], [9, 4, 5][id], id === 0 ? w.roots[0] : 1)
+  if (id >= 3) {
+    w.flags.push(council[id - 3])
+    if (id === 3) {
+      if (value === 1) w.flags.push('waterGarden')
+      else w.materials = round(w.materials + 60)
+    }
+    if (id === 4) {
+      if (value === 1) w.flags.push('openLibrary')
+      else w.science = round(w.science + 60)
+    }
+    if (id === 5 && value === 1) {
+      w.stock = round(w.stock - 100)
+      w.materials = round(w.materials + 80)
+    }
+    if (id === 6) {
+      if (value === 1) w.science = round(w.science + 40)
+      else w.materials = round(w.materials + 30)
+    }
+  }
+  note(
+    w,
+    choices[id][value],
+    [9, 4, 5, 0, 2, 1, 9][id],
+    id === 0 || id === 6 ? w.roots[0] : w.log.length,
+  )
 }
-function once(w: World, key: string, text: string, site: number, root = 1) {
+function once(
+  w: World,
+  key: string,
+  text: string,
+  site: number,
+  root = w.log.length,
+) {
   if (!w.flags.includes(key)) {
     w.flags.push(key)
     note(w, text, site, root)
@@ -239,7 +359,7 @@ function landUse(w: World, root: number) {
       if (i === 0) w.flood = 0
       note(
         w,
-        places[i] + ' · С ростом населения снова нужны посевы.',
+        places[i] + ' · Городу вновь нужны поставки. Землю засеяли.',
         9 + i,
         root,
       )
@@ -248,14 +368,55 @@ function landUse(w: World, root: number) {
 }
 function nextDay(w: World) {
   w.day++
-  const s = stats(w)
-  w.stock = Math.round((w.stock + Math.max(0, s.food - s.need)) * 10) / 10
-  if (
-    w.people < s.capacity &&
-    s.power >= s.load &&
-    s.imports <= 3 * rules.field - rules.growth / 100
-  ) {
-    w.people += rules.growth
+  const s = system(w)
+  w.stock = round(w.stock + s.dailyFood)
+  w.materials = round(
+    Math.max(w.materials, Math.min(s.storage, w.materials + s.production)),
+  )
+  w.science = round(Math.max(w.science, Math.min(500, w.science + s.research)))
+  const root = w.log.at(-1)!.root
+  if (s.water < s.thirst)
+    once(
+      w,
+      'water',
+      'Ия: «Водозабор не справляется. Прежде чем заселять новые квартиры, расширим очистку».',
+      1,
+      root,
+    )
+  if (s.emergency > 0)
+    once(
+      w,
+      'supply',
+      'Лев: «На станции очередь. Пока разгружаем вагоны, столовые берут еду из запаса».',
+      5,
+      root,
+    )
+  if (s.shortage > 0)
+    once(
+      w,
+      'backup',
+      'Склад опустел. Подключены срочные поставки до восстановления производства и транспорта.',
+      5,
+      root,
+    )
+  if (s.imports === 0)
+    once(
+      w,
+      'independent',
+      'Ия: «Впервые на всех хватило своей еды. На дальнем склоне можно больше не пахать».',
+      1,
+      root,
+    )
+  if (s.health < 80)
+    once(
+      w,
+      'health',
+      'В клиниках выросла очередь. Врачи предлагают усилить дежурную смену.',
+      2,
+      root,
+    )
+  if (s.growth) {
+    w.people += s.growth
     const root = w.housingRoot
     landUse(w, Math.max(0, root))
     once(
@@ -319,21 +480,32 @@ function nextDay(w: World) {
       )
   })
   w.seed = (Math.imul(1664525, w.seed) + 1013904223) >>> 0
-  if (w.slots.length && w.day - w.log[1].day === 15)
+  const firstTerrace = w.slots.length
+    ? w.log.findIndex((entry) => entry.site === 6 && entry.sector === undefined)
+    : -1
+  if (firstTerrace >= 0 && w.day - w.log[firstTerrace].day === 15)
     note(
       w,
       w.seed % 2
         ? 'Лев: «Вечером замедляю поезд у новой террасы. Все смотрят в окна».'
         : 'Ия: «На новой террасе мы встретили рассвет».',
       6,
-      1,
+      firstTerrace,
     )
 }
 export function advance(w: World, ms: number) {
   while (ms > 0) {
-    const dt = Math.min(ms, rules.day - w.part, w.job?.left ?? Infinity)
+    const dt = Math.min(
+      ms,
+      rules.day - w.part,
+      w.job?.left ?? w.works?.left ?? Infinity,
+    )
     w.part += dt
     ms -= dt
+    if (w.works) {
+      w.works.left -= dt
+      if (!w.works.left) finishWorks(w, w.works)
+    }
     if (w.job) {
       const j = w.job
       j.left -= dt
@@ -361,4 +533,9 @@ export function sync(w: World, now: number, speed = 1) {
   const delta = Math.min(rules.absence, Math.max(0, now - w.stamp))
   w.stamp = Math.max(w.stamp, now)
   if (!w.paused) advance(w, delta * speed)
+}
+
+export function recordProgram(w: World, sector: number, text: string) {
+  const root = sectorNote(w, sector, text)
+  landUse(w, root)
 }

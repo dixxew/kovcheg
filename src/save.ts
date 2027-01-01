@@ -1,3 +1,4 @@
+import { original, project, terraceIds } from './economy'
 import { z } from 'zod'
 import { reason, rules, stats, type World } from './world'
 const int = z.int().nonnegative()
@@ -9,7 +10,35 @@ const schema = z.strictObject({
   seed: int.max(0xffffffff),
   day: int.max(1e8),
   part: int.lt(rules.day),
-  people: int.min(5000).max(7400).multipleOf(10),
+  people: int.min(5000).max(40000).multipleOf(10),
+  policies: z
+    .array(int.max(2))
+    .length(3)
+    .default(() => [1, 1, 1]),
+  sectors: z
+    .array(
+      z.strictObject({
+        kind: z.int().min(-1).max(11),
+        mode: int.max(2),
+        level: int.min(1).max(3),
+      }),
+    )
+    .length(56)
+    .default(original),
+  materials: z.number().min(0).max(1e8).default(160),
+  science: z.number().min(0).max(1e8).default(20),
+  works: z
+    .strictObject({
+      id: int.max(55),
+      kind: int.max(11),
+      duration: int.positive(),
+      left: int.positive(),
+      root: int,
+      cost: int,
+      science: int,
+    })
+    .nullable()
+    .default(null),
   stock: z.number().min(0).max(1e11),
   slots: z.array(kind).max(3),
   upgrades: z.array(kind).max(6),
@@ -29,21 +58,58 @@ const schema = z.strictObject({
   flood: int.max(2),
   club: int.max(2),
   route: int.max(2),
-  flags: z.array(z.string().max(30)).max(32),
+  flags: z.array(z.string().max(30)).max(64),
   log: z
     .array(
       z.strictObject({
         day: int,
         text: z.string().max(500),
         site: int.max(11),
+        sector: int.max(55).optional(),
         root: int,
       }),
     )
     .min(1)
-    .max(1000),
+    .max(10000),
 })
 export function restore(raw: string): World {
-  const w = schema.parse(JSON.parse(raw))
+  const rawData = JSON.parse(raw)
+  if (rawData && typeof rawData === 'object') {
+    const keys = ['sectors', 'materials', 'science', 'works']
+    if (keys.some((k) => k in rawData) && !keys.every((k) => k in rawData))
+      throw Error('Неполные данные секторов')
+  }
+  const w = schema.parse(rawData)
+  if (
+    w.sectors.some((s, id) =>
+      terraceIds.includes(id)
+        ? s.kind !== -1 || s.level !== 1 || s.mode !== 1
+        : s.kind < 0,
+    )
+  )
+    throw Error('Повреждены сектора')
+  const j = w.works
+  if (j) {
+    const p = project(
+      {
+        ...w,
+        works: null,
+        materials: w.materials + j.cost,
+        science: w.science + j.science,
+      },
+      j.id,
+      j.kind,
+    )
+    if (
+      p.why ||
+      j.left > j.duration ||
+      j.duration !== p.duration ||
+      j.cost !== p.cost ||
+      j.science !== p.science ||
+      w.log[j.root]?.sector !== j.id
+    )
+      throw Error('Повреждён проект')
+  }
   const s = stats(w)
   if (
     !w.log[w.housingRoot] ||
