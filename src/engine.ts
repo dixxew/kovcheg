@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { architecture } from './architecture'
 import { createTower } from './tower'
 import { createRooms, animateRooms } from './rooms'
 import { makeValley, plots, valleyKey } from './valley'
@@ -12,6 +13,15 @@ type State = {
   floor: number
   hidden: Set<number>
   selected: number
+  district?: {
+    region: number
+    monument: boolean
+    count: number
+    building: boolean
+    sites: boolean[]
+    nature: number
+    work: number
+  }
 }
 const TAU = Math.PI * 2
 const limit = (v: number, lo: number, hi: number) =>
@@ -96,6 +106,9 @@ export function createEngine(
   const ray = new T.Raycaster()
   let valley: ReturnType<typeof makeValley> | undefined,
     vkey = ''
+  let decor: T.Group | undefined,
+    design = '',
+    height = 7
   let mode: Mode = 'city',
     floor = 0,
     zoom = 1,
@@ -208,7 +221,15 @@ export function createEngine(
             : 0.51
     target.set(
       0,
-      mode === 'floor' ? (floor > 1 ? -1 : 1) : mode === 'valley' ? 1 : 12,
+      mode === 'floor'
+        ? floor > 1
+          ? -1
+          : 1
+        : mode === 'valley'
+          ? 1
+          : height === 7
+            ? 12
+            : Math.max(1, height * 1.7),
       mode === 'valley' ? 3 : 0,
     )
     dirty = true
@@ -232,10 +253,17 @@ export function createEngine(
     paused = w.paused
     const next = state.mode,
       solo = next === 'floor'
-    const change = next !== mode || state.floor !== floor
+    const d = state.district
+    const count = d?.count ?? 7
+    const change = next !== mode || state.floor !== floor || height !== count
+    height = count
     mode = next
     floor = state.floor
-    const types = kinds(w)
+    const types = d ? w.sectors.map((r) => r.kind) : kinds(w)
+    const landKey = d
+      ? [d.region, d.sites.join(), Math.floor(d.nature / 10)].join(':')
+      : valleyKey(w)
+    const shape = d ? [d.region, count, d.building, d.monument].join(':') : ''
     const phase = Math.floor((w.day % 60) / 15)
     const key = [
       mode,
@@ -247,7 +275,9 @@ export function createEngine(
       ...state.hidden,
       w.sectors.map((s) => s.level).join(','),
       types.join(','),
-      valleyKey(w),
+      landKey,
+      shape,
+      d?.work,
     ].join(':')
     if (change || !stamp) home()
     spotlight.visible = solo && state.selected >= 0
@@ -261,7 +291,9 @@ export function createEngine(
     tower.setSectors(
       types,
       w.policies[1],
-      w.works?.id ?? (w.job && w.job.site < 9 ? indexOfSite(w.job.site) : -1),
+      d?.work ??
+        w.works?.id ??
+        (w.job && w.job.site < 9 ? indexOfSite(w.job.site) : -1),
     )
     stamp = key
     const night = phase === 1
@@ -272,17 +304,24 @@ export function createEngine(
     rim.intensity = night ? 0.83 : 1.15
     const cut = mode === 'cut'
     const show = visible(solo ? floor : 0, cut ? state.hidden : new Set())
-    if (valleyKey(w) !== vkey) {
+    if (d && shape !== design) {
+      if (decor) release(decor)
+      decor = architecture(d.region, count, d.building, d.monument)
+      scene.add(decor)
+      design = shape
+    }
+    if (decor) decor.visible = !cut && !solo
+    if (landKey !== vkey) {
       if (valley) release(valley.root)
-      valley = makeValley(w)
-      vkey = valleyKey(w)
+      valley = makeValley(w, d?.region, d?.sites, d?.nature)
+      vkey = landKey
       scene.add(valley.root)
     }
     if (valley) valley.root.position.y = solo ? -3.6 * (floor - 1) : 0
     scene.fog = new T.Fog(0xc0d9df, 143, 204)
-    tower.base.visible = !solo || floor === 1
-    if (change || quiet) fade = solo && !quiet && floor < 7 ? 0.48 : 0
-    tower.roof.visible = !solo && show.includes(7)
+    tower.base.visible = count > 0 && (!solo || floor === 1)
+    if (change || quiet) fade = solo && !quiet && floor < count ? 0.48 : 0
+    tower.roof.visible = !solo && show.includes(7) && count === 7 && !d?.region
     for (const group of [tower.base, tower.roof])
       group.traverse((o) => {
         if (o.userData.front) o.visible = !cut
@@ -290,9 +329,9 @@ export function createEngine(
     floors.forEach((f, i) => {
       const focus = solo && i + 1 === floor
       const above = solo && i === floor
-      f.floor.visible = solo
-        ? i < floor || (above && fade > 0)
-        : show.includes(i + 1)
+      f.floor.visible =
+        i < count &&
+        (solo ? i < floor || (above && fade > 0) : show.includes(i + 1))
       f.floor.position.y = (solo ? i + 1 - floor : i) * 3.6
       shade(f.shell, solo && i + 1 < floor, above ? fade : 1)
       f.shell.children.forEach(
