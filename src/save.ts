@@ -1,6 +1,6 @@
-import { original, project, terraceIds } from './economy'
+import { workforce, original, project, terraceIds } from './economy'
 import { z } from 'zod'
-import { reason, rules, stats, type World } from './world'
+import { landUse, reason, rules, stats, type World } from './world'
 const int = z.int().nonnegative()
 const kind = int.max(5)
 const schema = z.strictObject({
@@ -15,11 +15,19 @@ const schema = z.strictObject({
     .array(int.max(2))
     .length(3)
     .default(() => [1, 1, 1]),
+  practice: z
+    .array(int.max(30))
+    .length(56)
+    .default(() => Array(56).fill(0)),
+  history: z
+    .array(z.array(z.number().nonnegative()).length(12))
+    .max(30)
+    .default([]),
   sectors: z
     .array(
       z.strictObject({
         kind: z.int().min(-1).max(11),
-        mode: int.max(2),
+        mode: int.max(3),
         level: int.min(1).max(3),
       }),
     )
@@ -92,7 +100,7 @@ export function restore(raw: string): World {
         ? w.slots[terraceIds.indexOf(id)] === 1
           ? s.kind !== 1
           : s.kind !== -1 || s.level !== 1 || s.mode !== 1
-        : s.kind < 0,
+        : s.kind < 0 || (s.kind === 2 && s.mode === 3),
     )
   )
     throw Error('Повреждены сектора')
@@ -118,6 +126,9 @@ export function restore(raw: string): World {
     )
       throw Error('Повреждён проект')
   }
+  // Earlier versions did not reduce the harvest on understaffed farms.
+  if (!('practice' in rawData) && workforce(w).staffing < 1)
+    landUse(w, w.log.at(-1)!.root)
   const s = stats(w)
   if (
     !w.log[w.housingRoot] ||

@@ -124,13 +124,38 @@ export function createEngine(
   const target = new T.Vector3(),
     aim = new T.Vector3()
   const current = { yaw, tilt, zoom }
+  let fade = 0
+  // Each facade owns its batch materials. Keep room materials untouched.
+  function shade(shell: T.Group, dim: boolean, opacity: number) {
+    shell.traverse((o) => {
+      if (!(o instanceof T.Mesh)) return
+      const m = o.material
+      if (!o.userData.tint) o.userData.tint = m.color.clone()
+      m.color.copy(o.userData.tint).multiplyScalar(dim ? 0.34 : 1)
+      if (m.transparent !== opacity < 1) {
+        m.transparent = opacity < 1
+        m.depthWrite = !m.transparent
+        m.needsUpdate = true
+      }
+      m.opacity = opacity
+      o.castShadow = opacity === 1 && !m.isMeshBasicMaterial
+    })
+  }
   let quiet = false,
     paused = false
   function project() {
     const wide = innerWidth - left - right,
       tall = innerHeight - top - bottom
     const span =
-      mode === 'valley' ? 91 : mode === 'floor' ? radius(floor) * 2.18 : 46
+      mode === 'valley'
+        ? 91
+        : mode === 'floor'
+          ? (floor === 1
+              ? 22
+              : floor === 4 || floor === 6
+                ? radius(floor - 1)
+                : radius(floor)) * 2.28
+          : 46
     const h = mode === 'valley' ? 78 : mode === 'floor' ? span * 0.95 : 43
     scale = Math.max(0.5, Math.min(wide / span, tall / h)) * current.zoom
     const x = (left - right) / 2 + shiftX,
@@ -183,7 +208,7 @@ export function createEngine(
     yaw = mode === 'valley' ? -0.15 : mode === 'city' ? -0.12 : 0
     tilt =
       mode === 'floor'
-        ? 1.04
+        ? 0.88
         : mode === 'valley'
           ? 0.88
           : mode === 'cut'
@@ -191,7 +216,7 @@ export function createEngine(
             : 0.35
     target.set(
       0,
-      mode === 'floor' ? 1 : mode === 'valley' ? 1 : 12,
+      mode === 'floor' ? (floor > 1 ? -1 : 1) : mode === 'valley' ? 1 : 12,
       mode === 'valley' ? 3 : 0,
     )
     dirty = true
@@ -228,6 +253,7 @@ export function createEngine(
       w.job?.site,
       w.works?.id,
       ...state.hidden,
+      w.sectors.map((s) => s.level).join(','),
       types.join(','),
       valleyKey(w),
     ].join(':')
@@ -264,31 +290,39 @@ export function createEngine(
     if (valley) valley.root.visible = outdoors
     scene.fog = outdoors ? new T.Fog(0xc0d9df, 161, 225) : null
     ground.visible = !outdoors
-    ground.position.y = solo ? -0.42 : -1
-    tower.base.visible = !solo
+    ground.position.y = solo ? -1 - (floor - 1) * 3.6 : -1
+    tower.base.visible = !solo || floor === 1
+    if (change || quiet) fade = solo && !quiet && floor < 7 ? 0.48 : 0
     tower.roof.visible = !solo && show.includes(7)
     for (const group of [tower.base, tower.roof])
       group.traverse((o) => {
         if (o.userData.front) o.visible = !cut
       })
     floors.forEach((f, i) => {
-      f.floor.visible = show.includes(i + 1)
-      f.floor.position.y = solo ? 0 : i * 3.6
-      f.shell.visible = !solo
+      const focus = solo && i + 1 === floor
+      const above = solo && i === floor
+      f.floor.visible = solo
+        ? i < floor || (above && fade > 0)
+        : show.includes(i + 1)
+      f.floor.position.y = (solo ? i + 1 - floor : i) * 3.6
+      shade(f.shell, solo && i + 1 < floor, above ? fade : 1)
+      f.shell.children.forEach(
+        (o) => (o.visible = focus ? !!o.userData.street : true),
+      )
       f.shell.traverse((o) => {
-        if (o.userData.front) o.visible = !cut
+        if (!focus && o.userData.front) o.visible = !cut
       })
       const slice = types.slice(i * 8, i * 8 + 8)
       const levels = w.sectors.slice(i * 8, i * 8 + 8).map((s) => s.level)
       const id = [solo, ...levels, ...slice].join(',')
-      if ((solo || cut) && f.floor.visible && id !== f.key) {
+      if ((focus || cut) && f.floor.visible && id !== f.key) {
         if (f.interior) release(f.interior)
         f.interior = createRooms(i + 1, slice, solo, levels)
         f.floor.add(f.interior)
         f.key = id
       }
       if (f.interior) {
-        f.interior.visible = solo || cut
+        f.interior.visible = focus || cut
         f.interior.children.forEach((o) => {
           if (o.userData.sector !== undefined)
             o.visible = !cut || ![0, 7].includes(o.userData.sector)
@@ -303,6 +337,12 @@ export function createEngine(
     const dt = Math.min(0.1, (time - previousTime) / 1000)
     previousTime = time
     if (!paused && !quiet) elapsed += dt
+    if (fade > 0 && mode === 'floor') {
+      fade = Math.max(0, fade - dt * 1.35)
+      floors[floor].floor.visible = fade > 0
+      shade(floors[floor].shell, false, fade)
+      dirty = true
+    }
     const moving =
       Math.abs(current.yaw - yaw) +
         Math.abs(current.tilt - tilt) +
@@ -368,6 +408,12 @@ export function createEngine(
         o = o.parent
       }
       if (selection.floor) {
+        if (
+          mode === 'floor' &&
+          (selection.floor !== floor ||
+            Math.hypot(hit.point.x, hit.point.z) > radius(floor))
+        )
+          continue
         if (mode === 'floor' && selection.sector === undefined) {
           const p = hit.point
           if (Math.hypot(p.x, p.z) > radius(floor) * 0.17)

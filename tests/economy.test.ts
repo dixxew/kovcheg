@@ -77,7 +77,8 @@ test('Этапы перестройки завершаются один раз �
   for (let i = 1; i <= 180; i++) sync(w, i * rules.day)
   sync(other, 180 * rules.day)
   assert.deepEqual(w, other)
-  assert.equal(stats(w).fields, 2)
+  assert.equal(system(w).food, 46.8)
+  assert.equal(stats(w).fields, 1)
   assert.equal(w.log.filter((e) => e.text.includes('Сектор открыт')).length, 1)
 })
 test('Жильё защищено от выселения, а третий уровень требует исследований', () => {
@@ -94,15 +95,16 @@ test('Жильё защищено от выселения, а третий ур�
   advance(w, rules.build)
   assert.equal(stats(w).capacity, 5300)
   assert.match(project(w, 24, 2).why, /максимальный/)
-  assert.equal(w.science, 10)
+  assert.equal(w.science, 11.4)
 })
 test('Грузовой дефицит расходует склад и включает экстренные поставки', () => {
   const w = fresh()
   for (const id of [0, 1, 2, 7]) setMode(w, id, 0)
   assert.equal(system(w).dailyFood, -2)
-  advance(w, 151 * rules.day)
+  w.stock = 2
+  advance(w, 2 * rules.day)
   assert.equal(w.stock, 0)
-  assert.equal(system(w).shortage, 2)
+  assert.equal(system(w).shortage, 1)
   assert.ok(w.flags.includes('backup'))
   assert.equal(w.people, 5000)
   setMode(w, 0, 2)
@@ -129,6 +131,7 @@ test('Городские правила меняют скорость засел
 test('Решение по лаборатории применяется однократно', () => {
   const w = fresh()
   advance(w, 20 * rules.day)
+  decide(w, 0, 1)
   assert.equal(pending(w), 3)
   const initial = system(w).happy
   decide(w, 3, 1)
@@ -193,4 +196,53 @@ test('Работников хватает на обычный режим, нех
   assert.ok(staff.assigned.every((v, i) => v <= staff.jobs[i]))
   assert.ok(production < 1 + (initial.production - 1) * 1.5)
   assert.ok(research < initial.research * 1.5)
+})
+test('Стаж смены, остановка, возврат к работе и история за месяц', () => {
+  const w = fresh(0)
+  advance(w, 31 * rules.day)
+  assert.equal(w.history.length, 30)
+  assert.equal(w.practice[32], 30)
+  assert.equal(system(w).food, 39)
+  setMode(w, 32, 3)
+  assert.equal(system(w).staff.jobs[32], 0)
+  assert.equal(system(w).food, 31.2)
+  assert.equal(w.practice[32], 15)
+  advance(w, 3 * rules.day)
+  assert.equal(w.practice[32], 15)
+  setMode(w, 32, 1)
+  assert.equal(w.practice[32], 8)
+  assert.equal(w.practice[33], 30)
+  assert.deepEqual(restore(JSON.stringify(w)), w)
+  setMode(w, 24, 3)
+  assert.equal(w.sectors[24].mode, 1)
+})
+test('Свободная смена распределяется автоматически при нехватке людей', () => {
+  const w = fresh(0)
+  w.sectors.forEach((s, i) => {
+    if (s.kind >= 0) setMode(w, i, 2)
+  })
+  const before = system(w).staff
+  setMode(w, 32, 3)
+  const after = system(w).staff
+  assert.equal(after.assigned[32], 0)
+  assert.ok(after.staffing > before.staffing)
+  assert.equal(after.employed, before.employed)
+  assert.ok(after.assigned.filter((v, i) => v > before.assigned[i]).length > 20)
+  assert.deepEqual(restore(JSON.stringify(w)), w)
+})
+test('Старая смена с дефицитом сохраняет город при изменении потребности в полях', () => {
+  const w = fresh(0)
+  w.sectors.forEach((s, i) => {
+    if (s.kind === 4) s.level = 3
+    if (s.kind >= 0) setMode(w, i, 2)
+  })
+  const legacy = JSON.parse(JSON.stringify(w))
+  delete legacy.practice
+  delete legacy.history
+  legacy.land = [0, 0, -1]
+  legacy.roots = [0, 0, -1]
+  const loaded = restore(JSON.stringify(legacy))
+  assert.equal(stats(loaded).fields, 2)
+  assert.equal(loaded.land[1], -1)
+  assert.deepEqual(restore(JSON.stringify(loaded)), loaded)
 })

@@ -33,7 +33,7 @@ import {
   indexOfSite,
   modes,
 } from './economy'
-import type { World } from './world'
+import { sample, type World } from './world'
 
 export const hudIcons = {
   Anvil,
@@ -162,94 +162,127 @@ export function issues(w: World, s: Overview) {
     add('Склад материалов заполнен', 'storage', 'Расширить склад', false)
   return list
 }
+export const resourceNames = [
+  'Энергия',
+  'Вода',
+  'Еда',
+  'Склад',
+  'Наука',
+  'Работники',
+]
+const resourceKinds = [3, 9, 1, 11, 10, 4]
+const short = (v: number) =>
+  v >= 10000 ? (v / 1000).toFixed(1) + 'к' : String(Math.round(v))
 export function hud(w: World, s: Overview) {
-  const cells: [number, string, string, string, string, boolean][] = [
-    [
-      3,
-      'Энергия',
-      format(s.power) + ' МВт',
-      delta(s.power - s.load) + ' резерв',
-      'produce3',
-      s.load > s.power,
-    ],
-    [
-      9,
-      'Вода',
-      format(s.water) + ' м³/д',
-      delta(s.water - s.thirst) + ' остаток',
-      'produce9',
-      s.water < s.thirst,
-    ],
-    [
-      1,
-      'Еда',
-      format(w.stock) + ' т',
-      format(s.food) + ' из ' + format(s.need) + ' т/д',
-      'produce1',
-      s.dailyFood < 0 || s.shortage > 0,
-    ],
-    [
-      11,
-      'Склад',
-      format(w.materials) + ' / ' + s.storage,
-      w.materials >= s.storage
-        ? 'Заполнен'
-        : '+' +
-          format(Math.min(s.production, s.storage - w.materials)) +
-          ' мат./д',
-      'storage',
-      false,
-    ],
-    [
-      10,
-      'Наука',
-      format(w.science) + ' / 500',
-      w.science >= 500
-        ? 'Архив полон'
-        : '+' + format(Math.min(s.research, 500 - w.science)) + ' иссл./д',
-      'research',
-      false,
-    ],
-    [
-      4,
-      'Работают',
-      format(s.staff.employed),
-      s.staff.available >= s.staff.required
-        ? format(s.staff.available - s.staff.employed) + ' свободно'
-        : format(s.staff.required - s.staff.available) + ' вакансий',
-      'staff',
-      s.staff.available < s.staff.required,
-    ],
-  ]
-  return cells
-    .map(([k, label, value, hint, a, warn]) =>
-      link(
-        a,
-        badge(k) +
-          '<span><small>' +
-          label +
-          '</small><b>' +
-          value +
-          '</b><small>' +
-          hint +
-          '</small></span>',
-        'resource' + (warn ? ' danger' : ''),
-      ),
-    )
+  const numbers = sample(w, s)
+  return resourceKinds
+    .slice(0, 5)
+    .map((k, i) => {
+      const a = numbers[i * 2],
+        b = numbers[i * 2 + 1]
+      const warn = i < 3 ? a > b : a >= b
+      return (
+        '<button aria-label="' +
+        resourceNames[i] +
+        ' ' +
+        format(a) +
+        ' / ' +
+        format(b) +
+        '" data-action="chart' +
+        i +
+        '" style="--ink:' +
+        palette[k] +
+        '" class="stat ' +
+        (warn ? 'low' : '') +
+        '">' +
+        icon(symbols[k]) +
+        '<b>' +
+        short(a) +
+        (i === 4 ? '' : '/' + short(b)) +
+        '</b></button>'
+      )
+    })
     .join('')
 }
-export function warningHTML(w: World, s: Overview) {
-  const alerts = issues(w, s)
-  if (!alerts.length) return ''
-  const first = alerts[0]
-  return link(
-    'alerts',
-    icon(first.critical ? 'triangle-alert' : 'truck') +
-      first.text +
-      (alerts.length > 1 ? '<b>+' + (alerts.length - 1) + '</b>' : '') +
-      icon('chevron-right'),
-    first.critical ? 'danger' : '',
+export function resourceHTML(w: World, i: number) {
+  const s = system(w),
+    values = sample(w, s),
+    j = i * 2
+  const legend =
+    i === 5
+      ? ['Нужно', 'Доступно']
+      : i > 2
+        ? ['Запас', 'Лимит']
+        : ['Расход', 'Выработка']
+  const rows = [...w.history, values]
+  const peak = Math.max(1, ...rows.flatMap((row) => [row[j], row[j + 1]]))
+  const graph = [0, 1]
+    .map((n) => {
+      const points = rows.map((row, t) => [
+        6 + (288 * t) / Math.max(1, rows.length - 1),
+        96 - (90 * row[j + n]) / peak,
+      ])
+      const end = points.at(-1)!
+      return (
+        '<g stroke="' +
+        (n ? '#83efce' : '#ffb867') +
+        '"><polyline stroke-width="3" fill="none" points="' +
+        points.join(' ') +
+        '"/><circle cx="' +
+        end[0] +
+        '" cy="' +
+        end[1] +
+        '" r="3"/></g>'
+      )
+    })
+    .join('')
+  return (
+    '<div class="chartHead">' +
+    legend
+      .map(
+        (name, n) =>
+          '<span>' + name + ' <b>' + format(values[j + n]) + '</b></span>',
+      )
+      .join('') +
+    '</div>' +
+    (w.history.length
+      ? '<svg class="trend" viewBox="0 0 300 102">' +
+        graph +
+        '</svg><small>' +
+        w.history.length +
+        ' дн. назад → сейчас</small>'
+      : '<div class="compare">' +
+        [0, 1]
+          .map(
+            (n) =>
+              '<i style="width:' + (values[j + n] * 100) / peak + '%"></i>',
+          )
+          .join('') +
+        '</div>') +
+    '<h3>' +
+    [
+      'Резерв ' + delta(s.power - s.load),
+      'Резерв ' + delta(s.water - s.thirst),
+      'Запас ' + format(w.stock) + ' · ввоз ' + format(s.imports),
+      'Выпуск +' + format(s.production),
+      'Выпуск +' + format(s.research),
+      'Свободно ' + format(s.staff.available - s.staff.employed),
+    ][i] +
+    '</h3>' +
+    link(
+      ['produce3', 'produce9', 'produce1', 'storage', 'research', 'staff'][i],
+      badge(resourceKinds[i]) +
+        ['Генерация', 'Очистка', 'Фермы', 'Склады', 'Программы', 'Смены'][i] +
+        icon('chevron-right'),
+      'line',
+    )
   )
+}
+export function warningHTML(w: World, s: Overview) {
+  const alerts = issues(w, s).filter((a) => a.critical)
+  return alerts.length
+    ? link('alerts', icon('triangle-alert') + alerts.length, 'danger')
+    : ''
 }
 export function alertsHTML(w: World) {
   const list = issues(w, system(w))
@@ -289,6 +322,7 @@ export function floorStrip(w: World, n: number, interactive = true) {
     .map((k, i) => {
       const id = start + i,
         working = busy === id
+      const off = w.sectors[id].mode === 3
       const label = working ? 'Стройка' : (names[k] ?? 'Площадка')
       const level =
         w.sectors[id].kind >= 0 && !working ? w.sectors[id].level : 0
@@ -297,13 +331,14 @@ export function floorStrip(w: World, n: number, interactive = true) {
         (level ? '<b>' + level + '</b>' : '')
       const attrs =
         ' class="slot ' +
-        (working ? 'building' : k < 0 ? 'empty' : '') +
+        (working ? 'building' : k < 0 ? 'empty' : off ? 'disabled' : '') +
         '" style="--ink:' +
         (palette[k] ?? '#ffbd60') +
         '" title="' +
         label +
         '" aria-label="' +
         label +
+        (off ? ', отключено' : '') +
         ', сектор ' +
         (i + 1) +
         (level ? ', уровень ' + level : '') +
@@ -345,17 +380,11 @@ export function workersHTML(w: World) {
     format(s.available) +
     ' работают</b>' +
     bar(s.employed, s.available) +
-    '</div><p>' +
+    '</div><small>Автосмены · ' +
     (s.required > s.available
-      ? 'Не хватает ' +
-        format(s.required - s.available) +
-        ' человек. Цеха и лаборатории работают на ' +
-        Math.round(s.staffing * 100) +
-        '%. Снизьте режим в менее важных секторах.'
-      : 'Свободно ' +
-        format(s.available - s.employed) +
-        ' работников. Для усиленных смен и улучшений нужно больше людей.') +
-    '</p><small>Показаны занятые помещения и работники на смене из требуемых. Нажмите значок сектора для управления.</small>' +
+      ? 'не хватает ' + format(s.required - s.available)
+      : 'свободно ' + format(s.available - s.employed)) +
+    '</small>' +
     [7, 6, 5, 4, 3, 2, 1]
       .map(
         (n) =>
@@ -398,32 +427,22 @@ export function storageHTML(w: World) {
     stock(
       1,
       'Продукты',
-      format(w.stock) + ' т',
-      'Урожай за день ' +
+      format(w.stock),
+      format(s.need) +
+        ' / ' +
         format(s.food) +
-        ' т, расход ' +
-        format(s.need) +
-        ' т, обычный ввоз ' +
-        format(s.imports - s.emergency) +
-        ' т.' +
-        (s.shortage ? ' Срочный ввоз ' + format(s.shortage) + ' т.' : '') +
-        ' Изменение запаса ' +
+        ' · ввоз ' +
+        format(s.imports) +
+        ' · ' +
         delta(s.dailyFood) +
-        ' т/д.',
+        '/д',
       'produce1',
     ) +
     stock(
       11,
       'Материалы',
       format(w.materials) + ' / ' + s.storage,
-      'Выпуск ' +
-        format(s.production) +
-        ' ед./д. ' +
-        (w.materials >= s.storage
-          ? 'Приём остановлен. Расширьте склад или начните стройку.'
-          : 'Свободно ' +
-            format(Math.max(0, s.storage - w.materials)) +
-            ' мест.'),
+      w.materials >= s.storage ? 'Заполнен' : '+' + format(s.production) + '/д',
       'produce4',
       bar(w.materials, s.storage),
     ) +
@@ -431,11 +450,11 @@ export function storageHTML(w: World) {
       10,
       'Исследования',
       format(w.science) + ' / 500',
-      'Темп ' + format(s.research) + ' ед./д. Открыть программы города.',
+      '+' + format(s.research) + '/д',
       'research',
       bar(w.science, 500),
     ) +
-    '<h3>Складские помещения</h3><small>В базовом хранилище 60 мест. Остальные дают склады.</small>' +
+    '<h3>Склады</h3>' +
     units(w, 11)
   )
 }
@@ -447,7 +466,7 @@ function units(w: World, k: number) {
       .map((sector, id) => {
         const kind = sector.kind < 0 ? list[id] : sector.kind
         if (kind !== k) return ''
-        const v = output(sector, id)
+        const v = output(sector, id, data.staff.efficiency[id])
         const yieldText = [
           format(v.happiness) + ' комф.',
           format(v.food) + ' т/д',
@@ -523,13 +542,12 @@ export function productionHTML(w: World, k: number) {
     .join('')
   const info = [
     'Благополучие ' + s.happy + '%',
-    'Урожай ' +
-      format(s.food) +
-      ' из ' +
+    'Расход ' +
       format(s.need) +
-      ' т/д · ввоз ' +
-      format(s.imports) +
-      ' т/д',
+      ' · урожай ' +
+      format(s.food) +
+      ' · ввоз ' +
+      format(s.imports),
     'Жильё ' + format(w.people) + ' / ' + format(s.capacity),
     'Выработка ' + format(s.power) + ' МВт · расход ' + format(s.load) + ' МВт',
     'Выпуск ' +
@@ -538,11 +556,7 @@ export function productionHTML(w: World, k: number) {
       format(w.materials) +
       ' / ' +
       s.storage,
-    'Перевозка ' +
-      format(s.logistics) +
-      ' т/д · нужно ' +
-      format(s.imports) +
-      ' т/д',
+    'Перевозка ' + format(s.logistics) + ' т/д · нужно ' + format(s.imports),
     'Медицина · охват ' + s.health + '%',
     'Образование · охват ' + s.education + '%',
     'Горячие обеды · охват ' + s.meals + '%',
@@ -561,7 +575,7 @@ export function productionHTML(w: World, k: number) {
     info[k] +
     '</h3>' +
     (k === 1
-      ? '<small>Выберите ферму для улучшения или смены режима.</small>'
+      ? ''
       : k === 4 || k === 10
         ? '<small>В секторах указана базовая отдача до распределения инженеров и учёта дефицитов.</small>'
         : '') +

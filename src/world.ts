@@ -1,5 +1,6 @@
 import {
   balance,
+  workforce,
   policies,
   floorSite,
   modes,
@@ -17,7 +18,7 @@ export const rules = {
   year: 360,
   absence: 7 * 86400000,
   build: 48000,
-  fast: 1200,
+  fast: 20,
   ...balance,
   stock: 300,
   forest: 270,
@@ -100,6 +101,8 @@ export function fresh(now = Date.now()) {
     part: 0,
     people: rules.people,
     stock: rules.stock,
+    practice: Array<number>(56).fill(0),
+    history: [] as number[][],
     sectors: original(),
     policies: [1, 1, 1],
     works: null as Works | null,
@@ -184,6 +187,17 @@ export function setPolicy(w: World, id: number, value: number) {
   w.policies[id] = value
   note(w, policy.name + ' · ' + policy.options[value], [2, 3, 4][id])
 }
+// Only a changed crew loses experience, and keeps at least half the bonus.
+export function redistribute(w: World, before: number[]) {
+  const after = workforce(w).assigned
+  after.forEach((n, i) => {
+    const change = Math.abs(n - before[i])
+    if (change)
+      w.practice[i] = Math.round(
+        w.practice[i] * (1 - (0.5 * change) / Math.max(n, before[i])),
+      )
+  })
+}
 export function setMode(w: World, id: number, mode: number) {
   const s = w.sectors[id]
   if (
@@ -191,10 +205,13 @@ export function setMode(w: World, id: number, mode: number) {
     s.kind < 0 ||
     w.works?.id === id ||
     modes[mode] === undefined ||
+    (mode === 3 && s.kind === 2) ||
     mode === s.mode
   )
     return
+  const before = workforce(w).assigned
   s.mode = mode
+  redistribute(w, before)
   const root = sectorNote(
     w,
     id,
@@ -225,7 +242,10 @@ export function cancelWorks(w: World) {
 }
 function finishWorks(w: World, j: Works) {
   const { target } = project(w, j.id, j.kind)
+  const before = workforce(w).assigned
+  if (w.sectors[j.id].kind !== target.kind) w.practice[j.id] = 0
   w.sectors[j.id] = target
+  redistribute(w, before)
   w.works = null
   if (j.kind === 2) w.housingRoot = j.root
   sectorNote(
@@ -339,7 +359,7 @@ function once(
     note(w, text, site, root)
   }
 }
-function landUse(w: World, root: number) {
+export function landUse(w: World, root: number) {
   const { fields } = stats(w)
   for (let i = 0; i < 3; i++) {
     if (i < 3 - fields && w.land[i] < 0) {
@@ -364,6 +384,22 @@ function landUse(w: World, root: number) {
       )
     }
   }
+}
+export function sample(w: World, s = system(w)) {
+  return [
+    s.load,
+    s.power,
+    s.thirst,
+    s.water,
+    s.need,
+    s.food,
+    w.materials,
+    s.storage,
+    w.science,
+    500,
+    s.staff.required,
+    s.staff.available,
+  ]
 }
 function nextDay(w: World) {
   w.day++
@@ -414,10 +450,16 @@ function nextDay(w: World) {
       2,
       root,
     )
+  w.history.push(sample(w, s))
+  if (w.history.length > 30) w.history.shift()
+  s.staff.assigned.forEach((n, i) => {
+    if (n) w.practice[i] = Math.min(30, w.practice[i] + 1)
+  })
   if (s.growth) {
     w.people += s.growth
+    redistribute(w, s.staff.assigned)
     const root = w.housingRoot
-    landUse(w, Math.max(0, root))
+
     once(
       w,
       'arrival',
@@ -426,6 +468,7 @@ function nextDay(w: World) {
       root,
     )
   }
+  landUse(w, s.growth ? w.housingRoot : root)
   if (w.day >= 7 && w.slots.length)
     once(
       w,
@@ -511,8 +554,10 @@ export function advance(w: World, ms: number) {
       if (!j.left) {
         if (j.site < 6) w.upgrades.push(j.kind)
         else {
+          const before = workforce(w).assigned
           w.slots.push(j.kind)
           if (j.kind === 1) w.sectors[terraceIds[j.site - 6]].kind = 1
+          redistribute(w, before)
         }
         if (j.kind === 2) w.housingRoot = j.root
         w.job = null

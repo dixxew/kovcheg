@@ -2,6 +2,7 @@ import './management.css'
 import { badge, icon } from './hud'
 import {
   cancelWorks,
+  redistribute,
   commission,
   places,
   projects,
@@ -49,11 +50,11 @@ const descriptions = [
   'Исследования нужны для третьего уровня секторов. Отдача зависит от школ и электричества.',
   'Вмещает стройматериалы. Излишки сохраняются, но до освобождения места выпуск останавливается.',
 ]
-function summary(sector: Sector, id: number) {
-  const v = output(sector, id)
+function summary(sector: Sector, id: number, efficiency = 1) {
+  const v = output(sector, id, efficiency)
   const benefits = [
     format(v.happiness) + ' п. комфорта',
-    format(v.food) + ' т еды/день',
+    format(v.food) + ' ' + icon('sprout'),
     format(v.capacity) + ' мест, ' + format(v.happiness) + ' п. комфорта',
     format(v.power) + ' МВт',
     format(v.materials) + ' мат./день',
@@ -92,18 +93,24 @@ function jobHTML(w: World, id = -1) {
 function forecast(w: World, id: number, kind: number) {
   const p = project(w, id, kind)
   const current = system(w)
-  const next = system({
+  const proposed = {
     ...w,
+    practice: w.practice.map((n, i) => (i === id && !p.upgrade ? 0 : n)),
     sectors: w.sectors.map((s, i) => (i === id ? p.target : s)),
-  })
+  }
+  redistribute(proposed, current.staff.assigned)
+  const next = system(proposed)
   const changes = [
-    [next.power - next.load - current.power + current.load, 'МВт резерва'],
-    [next.water - next.thirst - current.water + current.thirst, 'м³ воды/день'],
+    [next.power - next.load - current.power + current.load, icon('zap')],
+    [
+      next.water - next.thirst - current.water + current.thirst,
+      icon('droplets'),
+    ],
     [next.happy - current.happy, 'п. благополучия'],
-    [next.staff.required - current.staff.required, 'рабочих мест'],
+    [next.staff.required - current.staff.required, icon('users-round')],
     [next.production - current.production, 'мат./день'],
     [next.research - current.research, 'иссл./день'],
-    [next.imports - current.imports, 'т ввоза/день'],
+    [next.imports - current.imports, icon('truck')],
     [
       Math.min(3, Math.ceil(next.imports / balance.field)) -
         Math.min(3, Math.ceil(current.imports / balance.field)),
@@ -130,7 +137,7 @@ function forecast(w: World, id: number, kind: number) {
     '</summary>' +
     (p.upgrade ? '' : hint(descriptions[kind])) +
     '<p>' +
-    summary(p.target, id) +
+    summary(p.target, id, next.staff.efficiency[id]) +
     (impact.length ? ' · ' + impact.join(' · ') : '') +
     '</p>' +
     (p.why
@@ -169,8 +176,8 @@ export function sectorHTML(w: World, id: number): string {
         ),
     )
   }
-  const v = output(s, id)
   const staff = system(w).staff
+  const v = output(s, id, staff.efficiency[id])
   let body =
     '<div class="level">' +
     badge(s.kind) +
@@ -188,29 +195,28 @@ export function sectorHTML(w: World, id: number): string {
       staff.assigned[id] + ' / ' + staff.jobs[id] + ' чел.',
       staff.assigned[id] < staff.jobs[id],
     ) +
-    '<p>' +
-    descriptions[s.kind] +
-    '</p>' +
-    meter('Отдача', summary(s, id)) +
     meter(
-      'Потребление',
-      format(v.load) +
-        ' МВт' +
-        (v.thirst ? ' · ' + format(v.thirst) + ' м³/день' : ''),
+      'Эффективность',
+      s.kind === 11 ? '—' : Math.round(staff.efficiency[id] * 100) + '%',
+    ) +
+    meter('Выпуск', summary(s, id, staff.efficiency[id])) +
+    meter(
+      'Расход',
+      icon('zap') +
+        format(v.load) +
+        (v.thirst ? ' · ' + icon('droplets') + format(v.thirst) : ''),
     )
   if (w.works?.id === id) return wrap(body + jobHTML(w, id))
   body +=
     '<div class="shifts">' +
     modes
+      .slice(0, s.kind === 2 ? 3 : 4)
       .map(
         (name, i) =>
-          `<button data-action="econ-mode-${id}-${i}" aria-pressed="${s.mode === i}">${name}</button>`,
+          `<button aria-label="${name}" data-action="econ-mode-${id}-${i}" aria-pressed="${s.mode === i}">${['75%', '100%', '150%', 'Выкл.'][i]}</button>`,
       )
       .join('') +
     '</div>' +
-    hint(
-      'Бережный · 75% отдачи за 50% энергии. Усиленный · 150% отдачи за 200% энергии.',
-    ) +
     resources(w) +
     jobHTML(w, id)
   if (s.level < 3) body += forecast(w, id, s.kind)
@@ -222,9 +228,7 @@ export function sectorHTML(w: World, id: number): string {
     )
   body +=
     '<details><summary>Перепланировка</summary>' +
-    hint(
-      'Новый сектор начнёт с первого уровня. Откройте вариант, чтобы увидеть прогноз до подтверждения.',
-    ) +
+    hint('Новый сектор · ур. 1') +
     names.map((_, k) => (k === s.kind ? '' : forecast(w, id, k))).join('') +
     '</details>'
   const site = floorSite(Math.floor(id / 8) + 1)
@@ -365,7 +369,7 @@ export function economyHTML(w: World): string {
       '<details><summary>Городские правила</summary>' +
       priorities +
       '</details>' +
-      '<details open><summary>Строительство и наука</summary>' +
+      '<details><summary>Строительство и наука</summary>' +
       growth +
       '</details>' +
       '<details><summary>Доступность услуг</summary>' +
@@ -373,7 +377,7 @@ export function economyHTML(w: World): string {
       meter('Образование', s.education + '%') +
       meter('Столовые', s.meals + '%') +
       '</details>' +
-      '<details open><summary>Земля · ' +
+      '<details><summary>Земля · ' +
       stats(w).fields +
       ' из 3 полей занято</summary>' +
       places
@@ -381,7 +385,7 @@ export function economyHTML(w: World): string {
         .join('') +
       '</details>' +
       (alerts.length
-        ? '<details open><summary>Предложения служб</summary>' +
+        ? '<details><summary>Предложения служб</summary>' +
           alerts.join('') +
           '</details>'
         : '') +

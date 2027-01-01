@@ -641,8 +641,11 @@ export function createTower() {
             }
           })
       }
-      if (n === 4 || n === 6)
-        terrace(b, r, n === 4 ? 18.49 : 13.49, start, length, front)
+      if (n === 4 || n === 6) {
+        const street = new Batch()
+        terrace(street, r, n === 4 ? 18.49 : 13.49, start, length, front)
+        attach(group, street, front).userData.street = true
+      }
       attach(group, b, front)
       lights.push(windowsOf(attach(group, lit, front, true), index))
       if (n === 1 || n === 4 || n === 6) {

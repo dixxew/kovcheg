@@ -5,6 +5,8 @@ import './style.css'
 import './hud.css'
 import {
   hud,
+  resourceHTML,
+  resourceNames,
   hudIcons,
   warningHTML,
   alertsHTML,
@@ -22,7 +24,7 @@ import {
   Settings,
   Scan,
   Pause,
-  FastForward,
+  Play,
   CalendarPlus,
   Trees,
   Layers,
@@ -103,7 +105,7 @@ const icons = () =>
       Settings,
       Scan,
       Pause,
-      FastForward,
+      Play,
       CalendarPlus,
       Trees,
       Layers,
@@ -195,6 +197,7 @@ function layout() {
       ? 12
       : Math.max(
           $('stats').getBoundingClientRect().bottom,
+          document.querySelector('header')!.getBoundingClientRect().bottom,
           $('layers').getBoundingClientRect().bottom,
           $('alerts').getBoundingClientRect().bottom,
         )
@@ -372,13 +375,17 @@ function update() {
     .replace(' день', '')
     .replace(' год', ' г.')
   $('stats').innerHTML = hud(w, s)
+  $('fast').textContent = speed + '×'
+  $('pause').innerHTML = icon(w.paused ? 'play' : 'pause')
+  $('pause').setAttribute('aria-label', w.paused ? 'Продолжить' : 'Пауза')
+  $('staff').classList.toggle('short', s.staff.required > s.staff.available)
   $('residents').innerHTML =
     icon('users') + fmt(w.people) + icon('heart') + s.happy + '%'
   $('alerts').innerHTML = warningHTML(w, s)
-  $('alerts').hidden = !$('alerts').innerHTML || inside
+  $('alerts').hidden = !$('alerts').innerHTML
   for (const [id, on] of Object.entries({
     pause: w.paused,
-    normal: !w.paused && speed === 1,
+
     fast: !w.paused && speed > 1,
     valley: mode === 'valley',
     city: mode === 'city',
@@ -555,7 +562,10 @@ function site(i: number) {
   const k = i < 6 ? i : w.slots[i - 6]
   const why = reason(w, i, k)
   const farmId = i >= 6 && k === 1 ? terraceIds[i - 6] : -1
-  const farm = farmId >= 0 ? output(w.sectors[farmId], farmId) : null
+  const farm =
+    farmId >= 0
+      ? output(w.sectors[farmId], farmId, system(w).staff.efficiency[farmId])
+      : null
   open(
     'site',
     i < 6 ? base[i] : projects[k][0],
@@ -631,6 +641,10 @@ function action(a: string): void {
     j = w.job,
     id = pending(w)
 
+  if (a.startsWith('chart')) {
+    const i = Number(a.slice(5))
+    return open(a, resourceNames[i], resourceHTML(w, i))
+  }
   if (a === 'staff') return open('staff', 'Занятость', workersHTML(w))
   if (a === 'alerts') return open('alerts', 'Состояние города', alertsHTML(w))
   if (a === 'storage') return open('storage', 'Склад', storageHTML(w))
@@ -642,7 +656,7 @@ function action(a: string): void {
     return open(
       'research',
       'Программы города',
-      researchHTML(w) + btn('economy', 'К службам'),
+      researchHTML(w) + btn('economy', 'Профиль города'),
     )
   if (a.startsWith('adopt')) {
     sync(w, Date.now(), speed)
@@ -777,13 +791,16 @@ function action(a: string): void {
             '</p><p>Бригада на месте. Осталось ' +
             Math.ceil(j.left / 1000) +
             ' с на скорости 1×.</p>' +
-            btn('speed', 'Ускорить до 1200×', 'primary') +
+            btn('speed', 'Ускорить до 20×', 'primary') +
             btn('zoom', 'К стройке'),
         )
       }
       break
     case 'speed':
-      $('fast').click()
+      sync(w, Date.now(), speed)
+      speed = rules.fast
+      w.paused = false
+      save()
       close()
       break
     case 'sections':
@@ -804,7 +821,7 @@ function action(a: string): void {
     case 'economy':
       open(
         'economy',
-        'Службы города',
+        'Профиль города',
         btn('staff', icon('briefcase-business') + 'Занятость и помещения') +
           btn(
             'research',
@@ -898,7 +915,7 @@ main.onclick = (e) => {
     $('camera').setAttribute('aria-expanded', 'false')
   }
   if (b.dataset.action) return action(b.dataset.action)
-  if (['pause', 'normal', 'fast', 'skip'].includes(id)) {
+  if (['pause', 'fast', 'skip'].includes(id)) {
     const previous = w.job,
       work = w.works
     sync(w, Date.now(), speed)
@@ -907,8 +924,11 @@ main.onclick = (e) => {
       completedRoom = -1
       advance(w, rules.day * 30)
     } else {
-      w.paused = id === 'pause'
-      speed = id === 'fast' ? rules.fast : 1
+      if (id === 'pause') w.paused = !w.paused
+      else {
+        w.paused = false
+        speed = speed === 1 ? 5 : speed === 5 ? rules.fast : 1
+      }
     }
     if (previous && !w.job) finished = previous.site
     if (work && !w.works) completedRoom = work.id
@@ -959,7 +979,10 @@ window.onpagehide = leave
 function refresh() {
   const scroll = panel.scrollTop
   const opened = Array.from(panel.querySelectorAll('details'), (d) => d.open)
-  if (['economy', 'production', 'staff', 'storage', 'alerts'].includes(view))
+  if (
+    view.startsWith('chart') ||
+    ['economy', 'production', 'staff', 'storage', 'alerts'].includes(view)
+  )
     action(view)
   else if (view === 'research') action('research')
   else if (view === 'sector') showRoom(room, false)
@@ -998,5 +1021,5 @@ if (!engine)
   open(
     'webgl',
     'Нужен WebGL 2',
-    '<p>Для объёмной модели откройте игру в браузере с аппаратным ускорением. Управление городом доступно через «Этажи» и «Службы».</p>',
+    '<p>Для объёмной модели откройте игру в браузере с аппаратным ускорением. Управление городом доступно через «Выпуск» и профиль города.</p>',
   )
