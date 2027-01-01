@@ -13,7 +13,7 @@ export const sites = [
   [108, 155, 125],
   [196, 61, 72],
 ]
-export function landscape(c: CanvasRenderingContext2D, w: World, cut: boolean) {
+export function landscape(c: CanvasRenderingContext2D, w: World) {
   let seed = 92
   const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647
   const season = Math.floor((w.day % 360) / 90),
@@ -306,53 +306,33 @@ export function landscape(c: CanvasRenderingContext2D, w: World, cut: boolean) {
     rect(x - 5, y + 12, a + 10, 7, '#485662')
     rect(x - 6, y + 11, a + 12, 4, snow ? 'white' : '#d7cdb9')
     rect(x - 5, y + 15, a + 10, 1.3, upgrade ? '#80ffb9' : '#ee985d')
-    if (cut) {
-      rect(
-        x + 3,
-        y - 16,
-        a - 6,
-        29,
-        ['#467765', '#315e5c', '#985a41', '#34556c', '#665049', '#4a6876'][
-          kind
-        ],
-      )
-      rect(x + 3, y + 8, a - 6, 3, '#ffe7ab')
-      for (let j = x + 7; j < r - 10; j += 22) {
-        rect(j, y - 13, 1, 21, '#172a39')
-        rect(j + 2, y - 13, 16, 2, '#ffecb3')
-        rect(j + 4, y, 12, 7, kind === 3 ? '#7cd6ef' : '#b18160')
-        if (kind === 2) rect(j + 4, y - 6, 7, 5, '#ffcd89')
-      }
-    }
     for (let j = x; j < r; j += 5) {
       if (kind === 0 || kind === 1 || rand() < 0.17 || upgrade) {
         const h = rand() * 9 + 4
         oval(
           j,
-          cut ? y + 3 - h / 2 : y - 19 - h / 2,
+          y - 19 - h / 2,
           4,
           h * 0.58,
           rand() < 0.5 ? '#224e44' : season === 2 ? '#da813c' : '#609463',
         )
       }
     }
-    if (!cut) {
-      for (const side of [-1, 1]) {
-        const edge = cx + side * (a / 2 - 5)
-        line(edge, y - 19, edge, y - 33, '#493830', 1.5)
-        for (let n = 0; n < 16; n++)
-          oval(
-            edge + rand() * 12 - 6,
-            y - 27 - rand() * 10,
-            rand() * 4,
-            rand() * 5,
-            rand() < 0.4 ? '#597849' : '#244d44',
-          )
-      }
-      rect(x - 4, y + 9, a + 8, 1, '#c4c0ac')
-      for (let u = x; u < r; u += 8) rect(u, y + 6, 0.6, 5, '#424d52')
-      rect(x - 4, y + 6, a + 8, 0.7, '#ffd3a0')
+    for (const side of [-1, 1]) {
+      const edge = cx + side * (a / 2 - 5)
+      line(edge, y - 19, edge, y - 33, '#493830', 1.5)
+      for (let n = 0; n < 16; n++)
+        oval(
+          edge + rand() * 12 - 6,
+          y - 27 - rand() * 10,
+          rand() * 4,
+          rand() * 5,
+          rand() < 0.4 ? '#597849' : '#244d44',
+        )
     }
+    rect(x - 4, y + 9, a + 8, 1, '#c4c0ac')
+    for (let u = x; u < r; u += 8) rect(u, y + 6, 0.6, 5, '#424d52')
+    rect(x - 4, y + 6, a + 8, 0.7, '#ffd3a0')
     if (kind === 1 || kind === 0) {
       for (let j = x; j < r - 8; j += 10) {
         poly('#9de5d44a', j, y - 17, j + 5, y - 30, j + 10, y - 17)
@@ -410,7 +390,7 @@ export function landscape(c: CanvasRenderingContext2D, w: World, cut: boolean) {
   line(-36, -320, -20, -248, '#564956')
   oval(-36, -320, 2, 2, '#ff663c')
   if (night) rect(-1800, -10, 3600, 800, '#07193355')
-  if (!cut && !sun) {
+  if (!sun) {
     c.globalCompositeOperation = 'screen'
     for (let i = 0; i < 48; i++) {
       const y = -rand() * 227 - 12,
@@ -424,12 +404,7 @@ export function landscape(c: CanvasRenderingContext2D, w: World, cut: boolean) {
     c.globalCompositeOperation = 'source-over'
   }
 }
-export function animate(
-  c: CanvasRenderingContext2D,
-  w: World,
-  t: number,
-  cut: boolean,
-) {
+export function animate(c: CanvasRenderingContext2D, w: World, t: number) {
   const box = (x: number, y: number, a: number, b: number, color: string) => {
     c.fillStyle = color
     c.fillRect(x, y, a, b)
@@ -448,7 +423,7 @@ export function animate(
     const [x, y, a] = sites[i]
     for (let j = 0; j < 5; j++) {
       const pos = x + Math.sin(j * 19 + t * 0.12 + i) * (a * 0.42),
-        py = y + (cut ? 7 : 10)
+        py = y + 10
       box(pos, py - 6, 2, 6, '#142933')
       box(pos, py - 7, 2, 2, '#ffe2ac')
     }
