@@ -1,0 +1,76 @@
+import { z } from 'zod'
+import { reason, rules, stats, type World } from './world'
+const int = z.int().nonnegative()
+const kind = int.max(5)
+const schema = z.strictObject({
+  version: z.literal(1),
+  stamp: int,
+  paused: z.boolean(),
+  seed: int.max(0xffffffff),
+  day: int.max(1e8),
+  part: int.lt(rules.day),
+  people: int.min(5000).max(7400).multipleOf(10),
+  stock: z.number().min(0).max(1e11),
+  slots: z.array(kind).max(3),
+  upgrades: z.array(kind).max(6),
+  job: z
+    .strictObject({
+      site: int.max(8),
+      kind,
+      left: int.positive().max(rules.build),
+      root: int,
+    })
+    .nullable(),
+  land: z.array(z.int().min(-1)).length(3),
+  roots: z.array(z.int().min(-1)).length(3),
+  housingRoot: int,
+  clubDay: z.int().min(-1),
+  routeDay: z.int().min(-1),
+  flood: int.max(2),
+  club: int.max(2),
+  route: int.max(2),
+  flags: z.array(z.string().max(30)).max(32),
+  log: z
+    .array(
+      z.strictObject({
+        day: int,
+        text: z.string().max(500),
+        site: int.max(11),
+        root: int,
+      }),
+    )
+    .min(1)
+    .max(1000),
+})
+export function restore(raw: string): World {
+  const w = schema.parse(JSON.parse(raw))
+  const s = stats(w)
+  if (
+    !w.log[w.housingRoot] ||
+    w.clubDay > w.day ||
+    w.routeDay > w.day ||
+    !!w.club !== w.clubDay >= 0 ||
+    !!w.route !== w.routeDay >= 0 ||
+    (w.slots.length && w.log.length < 2) ||
+    s.fields > 3 ||
+    w.people > s.capacity ||
+    new Set(w.upgrades).size !== w.upgrades.length ||
+    (w.slots[0] ?? 0) > 2 ||
+    (!w.slots.length && w.upgrades.length) ||
+    w.log.some(
+      (e, i) => e.day > w.day || e.root > i || e.day < (w.log[i - 1]?.day ?? 0),
+    ) ||
+    w.land.some(
+      (d, i) =>
+        d > w.day ||
+        d >= 0 !== i < 3 - s.fields ||
+        (d >= 0 && (!w.log[w.roots[i]] || w.roots[i] < 0)),
+    ) ||
+    (w.flood && w.land[0] < 0) ||
+    (w.job &&
+      (!w.log[w.job.root] ||
+        reason({ ...w, job: null }, w.job.site, w.job.kind)))
+  )
+    throw Error('Повреждён мир')
+  return w
+}
