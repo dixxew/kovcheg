@@ -15,26 +15,13 @@
     ></canvas>
     <main>
       <header>
-        <div class="brand">
-          <svg viewBox="0 0 48 48" aria-hidden="true">
-            <rect width="48" height="48" rx="15" fill="#163e47" />
-            <g
-              stroke="#c3f1cb"
-              stroke-width="2.5"
-              stroke-linecap="round"
-              fill="none"
-            >
-              <path
-                d="M10 34V23a14 14 0 0128 0v11M16 34V23a8 8 0 0116 0v11M24 35V22m0 9-5-5m5 1 4-4"
-              />
-            </g>
-            <circle cx="36" cy="12" r="5" fill="#ffa143" />
-          </svg>
-          <div>
-            <b>Ковчег</b>
-            <div id="date"></div>
-          </div>
-        </div>
+        <div id="date"></div>
+        <div id="alerts"></div>
+        <button
+          id="residents"
+          aria-label="Профиль города"
+          data-action="economy"
+        ></button>
         <button id="hide" aria-label="Скрыть интерфейс">
           <i data-lucide="eye-off"></i>
         </button>
@@ -43,10 +30,13 @@
         </button>
       </header>
       <div id="stats"></div>
+
       <div id="layers" hidden></div>
       <div id="pins"></div>
       <div id="tools">
-        <button id="manage"><i data-lucide="layers"></i>Этажи</button>
+        <button id="cut"><i data-lucide="layers"></i>Разрез</button>
+        <button id="valley"><i data-lucide="trees"></i>Долина</button>
+        <button id="manage"><i data-lucide="building-2"></i>Этажи</button>
         <button id="tags" hidden aria-label="Подписи объектов">
           <i data-lucide="tags"></i>
         </button>
@@ -65,27 +55,30 @@
       </div>
       <div id="dock">
         <div id="details" hidden></div>
-        <div id="notice"></div>
+        <div id="actions">
+          <button id="camera" aria-label="Виды и камера">
+            <i data-lucide="orbit"></i>
+          </button>
+          <div id="notice"></div>
+          <button id="staff" aria-label="Занятость">
+            <i data-lucide="briefcase-business"></i>
+          </button>
+        </div>
         <footer>
           <div id="time">
             <button id="pause" aria-label="Пауза">
               <i data-lucide="pause"></i>
             </button>
-            <button id="normal">1×</button>
-            <button id="fast" aria-label="Ускорить в 1200 раз">
-              <i data-lucide="fast-forward"></i>1200×
-            </button>
+            <button id="fast" aria-label="Сменить скорость">1×</button>
             <button id="skip" aria-label="Пропустить 30 дней">
-              <i data-lucide="calendar-plus"></i>30 дней
+              <i data-lucide="calendar-plus"></i>30
             </button>
           </div>
           <nav>
             <button id="city"><i data-lucide="building-2"></i>Город</button>
-            <button id="cut"><i data-lucide="layers"></i>Разрез</button>
-            <button id="valley"><i data-lucide="trees"></i>Долина</button>
-            <button id="economy">
-              <i data-lucide="sliders-horizontal"></i>Службы
-            </button>
+            <button id="production"><i data-lucide="sprout"></i>Выпуск</button>
+            <button id="storage"><i data-lucide="warehouse"></i>Склад</button>
+
             <button id="log"><i data-lucide="book-open"></i>Хроника</button>
           </nav>
         </footer>

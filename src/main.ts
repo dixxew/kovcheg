@@ -2,6 +2,21 @@ import '@fontsource/manrope/cyrillic-500.css'
 import '@fontsource/manrope/cyrillic-700.css'
 import '@fontsource/manrope/latin-700.css'
 import './style.css'
+import './hud.css'
+import {
+  hud,
+  resourceHTML,
+  resourceNames,
+  hudIcons,
+  warningHTML,
+  alertsHTML,
+  workersHTML,
+  productionHTML,
+  storageHTML,
+  floorStrip,
+  badge,
+  icon,
+} from './hud'
 import {
   createIcons,
   EyeOff,
@@ -9,7 +24,7 @@ import {
   Settings,
   Scan,
   Pause,
-  FastForward,
+  Play,
   CalendarPlus,
   Trees,
   Layers,
@@ -17,7 +32,6 @@ import {
   X,
   Users,
   Zap,
-  Wheat,
   Heart,
   Rotate3d,
   Hammer,
@@ -27,7 +41,6 @@ import {
   Droplets,
   Minus,
   Plus,
-  ChevronRight,
   MessagesSquare,
 } from 'lucide'
 import {
@@ -59,7 +72,7 @@ import {
 } from './cutaway'
 import { restore } from './save'
 import { createEngine } from './engine'
-import { system, kinds, names, terraceIds, floorSite } from './economy'
+import { system, output, kinds, names, terraceIds, floorSite } from './economy'
 import { adopt, researchHTML } from './research'
 import { manage, sectorHTML, economyHTML } from './management'
 const $ = (id: string) => document.getElementById(id)!
@@ -81,16 +94,18 @@ let mode: Mode = 'city',
   floor = 0,
   room = -1
 const hidden = new Set<number>()
-let labels = false
+let labels = false,
+  industry = 1
 const icons = () =>
   createIcons({
     icons: {
+      ...hudIcons,
       EyeOff,
       Eye,
       Settings,
       Scan,
       Pause,
-      FastForward,
+      Play,
       CalendarPlus,
       Trees,
       Layers,
@@ -98,7 +113,6 @@ const icons = () =>
       X,
       Users,
       Zap,
-      Wheat,
       Heart,
       Rotate3d,
       Hammer,
@@ -108,7 +122,6 @@ const icons = () =>
       Droplets,
       Minus,
       Plus,
-      ChevronRight,
       MessagesSquare,
     },
   })
@@ -184,8 +197,9 @@ function layout() {
       ? 12
       : Math.max(
           $('stats').getBoundingClientRect().bottom,
+          document.querySelector('header')!.getBoundingClientRect().bottom,
           $('layers').getBoundingClientRect().bottom,
-          mobile ? $('tools').getBoundingClientRect().bottom : 0,
+          $('alerts').getBoundingClientRect().bottom,
         )
   const bottom = panel.hidden
     ? innerHeight - $('dock').getBoundingClientRect().top
@@ -218,7 +232,16 @@ function manageFloors() {
         .map(
           (n) =>
             '<div class="layerRow">' +
-            btn('floor' + n, n + ' · ' + floorNames[n - 1]) +
+            btn(
+              'floor' + n,
+              '<b>' +
+                n +
+                ' · ' +
+                floorNames[n - 1] +
+                '</b>' +
+                floorStrip(w, n, false),
+              'floorEntry',
+            ) +
             '<button data-action="eye' +
             n +
             '" aria-label="' +
@@ -245,6 +268,8 @@ function titleFor(id: number) {
   return names[kind] ?? 'Свободная терраса'
 }
 function roomList() {
+  const { staff } = system(w)
+  const types = kinds(w)
   open(
     'rooms',
     floor + ' этаж · ' + floorNames[floor - 1],
@@ -255,11 +280,21 @@ function roomList() {
           const id = (floor - 1) * 8 + i
           return btn(
             'sector' + id,
-            i +
-              1 +
+            badge(types[id]) +
+              '<span>' +
+              (i + 1) +
               ' · ' +
               titleFor(id) +
-              (s.kind >= 0 ? '<small>Ур. ' + s.level + '</small>' : ''),
+              (staff.jobs[id]
+                ? '<small>На смене ' +
+                  staff.assigned[id] +
+                  ' / ' +
+                  staff.jobs[id] +
+                  '</small>'
+                : '') +
+              '</span>' +
+              (s.kind >= 0 ? '<em>Ур. ' + s.level + '</em>' : ''),
+            'line',
           )
         })
         .join('') +
@@ -282,6 +317,9 @@ function showRoom(id: number, focus = true) {
 function update() {
   document.body.dataset.mode = mode
   const inside = mode === 'cut' || mode === 'floor'
+  $('camera').classList.toggle('active', mode !== 'city')
+  $('manage').hidden = !inside
+  $('cut').classList.toggle('active', inside)
   $('layers').hidden = !inside
   $('tags').hidden = mode !== 'floor' && mode !== 'valley'
   $('tags').classList.toggle('active', labels)
@@ -294,7 +332,7 @@ function update() {
           const id = (floor - 1) * 8 + i
           const title = titleFor(id)
           const status =
-            terraceIds.includes(id) || w.works?.id === id
+            w.sectors[id].kind < 0 || w.works?.id === id
               ? ''
               : ' · ' + w.sectors[id].level
           return btn('sector' + id, title + status, 'mapLabel')
@@ -328,45 +366,26 @@ function update() {
       '</b>' +
       btn('rooms', 'Секторы', 'roomlist') +
       btn('next', '+') +
+      '</div><div class="deck">' +
+      floorStrip(w, floor) +
       '</div>'
     : ''
   const s = system(w)
   $('date').textContent = date(w.day)
-  const short = (n: number) =>
-    Math.abs(n) >= 10000 ? fmt(n / 1000) + 'к' : fmt(n)
-  const metrics: [string, string, string, boolean][] = [
-    ['users', fmt(w.people), 'Жители', false],
-    ['zap', fmt(s.power - s.load), 'Резерв мощности, МВт', s.load > s.power],
-    ['wheat', short(w.stock), 'Еда, тонны', s.dailyFood < 0],
-    [
-      'droplets',
-      fmt(s.water - s.thirst),
-      'Свободная вода, м³ в день',
-      s.thirst > s.water,
-    ],
-    ['heart', s.happy + '%', 'Благополучие', s.happy < 45],
-  ]
-  $('stats').innerHTML = metrics
-    .map(
-      ([icon, n, title, bad]) =>
-        '<button title="' +
-        title +
-        '" aria-label="' +
-        title +
-        ' ' +
-        n +
-        '" data-action="economy" class="' +
-        (bad ? 'bad' : '') +
-        '"><i data-lucide="' +
-        icon +
-        '"></i>' +
-        n +
-        '</button>',
-    )
-    .join('')
+    .replace(' день', '')
+    .replace(' год', ' г.')
+  $('stats').innerHTML = hud(w, s)
+  $('fast').textContent = speed + '×'
+  $('pause').innerHTML = icon(w.paused ? 'play' : 'pause')
+  $('pause').setAttribute('aria-label', w.paused ? 'Продолжить' : 'Пауза')
+  $('staff').classList.toggle('short', s.staff.required > s.staff.available)
+  $('residents').innerHTML =
+    icon('users') + fmt(w.people) + icon('heart') + s.happy + '%'
+  $('alerts').innerHTML = warningHTML(w, s)
+  $('alerts').hidden = !$('alerts').innerHTML
   for (const [id, on] of Object.entries({
     pause: w.paused,
-    normal: !w.paused && speed === 1,
+
     fast: !w.paused && speed > 1,
     valley: mode === 'valley',
     city: mode === 'city',
@@ -380,11 +399,11 @@ function update() {
     Math.ceil(ms / 1000 / speed) + ' с' + (w.paused ? ' · пауза' : '')
   let a = '',
     label = '',
-    icon = 'hammer'
+    noticeIcon = 'hammer'
   if (summary) {
     a = 'log'
     label = summary
-    icon = 'book-open'
+    noticeIcon = 'book-open'
   } else if (j) {
     a = 'job'
     label = projects[j.kind][0] + ' · ' + wait(j.left)
@@ -400,7 +419,7 @@ function update() {
   } else if (id >= 0) {
     a = 'choice'
     label = 'Предложение жителей'
-    icon = 'messages-square'
+    noticeIcon = 'messages-square'
   } else if (mode === 'city') {
     a = 'projects'
     label =
@@ -412,17 +431,17 @@ function update() {
   } else if (mode === 'valley') {
     a = 'plots'
     label = 'Участки долины'
-    icon = 'trees'
+    noticeIcon = 'trees'
   } else if (mode === 'cut') {
     a = 'manage'
     label = 'Выбрать этаж'
-    icon = 'layers'
+    noticeIcon = 'layers'
   }
   $('notice').innerHTML = a
     ? btn(
         a,
         '<i data-lucide="' +
-          icon +
+          noticeIcon +
           '"></i>' +
           label +
           '<i data-lucide="chevron-right"></i>',
@@ -451,7 +470,12 @@ function options(site: number) {
     .map((k) =>
       btn(
         'confirm' + k,
-        projects[k][0] + '<small>' + projects[k][1] + '</small>',
+        badge(k) +
+          '<span>' +
+          projects[k][0] +
+          '<small>' +
+          projects[k][1] +
+          '</small></span>',
         'option',
       ),
     )
@@ -475,6 +499,7 @@ function open(name: string, title: string, content: string) {
   panel.hidden = false
   $('body').innerHTML = '<h2>' + title + '</h2>' + content
   panel.scrollTop = 0
+  icons()
   layout()
 }
 function focus(i: number) {
@@ -536,6 +561,11 @@ function site(i: number) {
   }
   const k = i < 6 ? i : w.slots[i - 6]
   const why = reason(w, i, k)
+  const farmId = i >= 6 && k === 1 ? terraceIds[i - 6] : -1
+  const farm =
+    farmId >= 0
+      ? output(w.sectors[farmId], farmId, system(w).staff.efficiency[farmId])
+      : null
   open(
     'site',
     i < 6 ? base[i] : projects[k][0],
@@ -544,10 +574,27 @@ function site(i: number) {
         ? purpose[i] +
           ' · ' +
           (w.upgrades.includes(i) ? 'модернизировано' : 'работает')
-        : projects[k][1]) +
+        : farm
+          ? 'Урожай ' +
+            fmt(farm.food) +
+            ' т/д · расход ' +
+            fmt(farm.load) +
+            ' МВт и ' +
+            fmt(farm.thirst) +
+            ' м³/д'
+          : projects[k][1]) +
       '</p>' +
       (i >= 6 || w.upgrades.includes(i)
         ? '<p>' + projects[k][2] + '</p>'
+        : '') +
+      (farm
+        ? btn(
+            'sector' + farmId,
+            icon('sprout') +
+              'Управлять фермой · Ур. ' +
+              w.sectors[farmId].level,
+            'primary',
+          )
         : '') +
       btn('zoom', 'Приблизить') +
       (i < 6
@@ -594,11 +641,22 @@ function action(a: string): void {
     j = w.job,
     id = pending(w)
 
+  if (a.startsWith('chart')) {
+    const i = Number(a.slice(5))
+    return open(a, resourceNames[i], resourceHTML(w, i))
+  }
+  if (a === 'staff') return open('staff', 'Занятость', workersHTML(w))
+  if (a === 'alerts') return open('alerts', 'Состояние города', alertsHTML(w))
+  if (a === 'storage') return open('storage', 'Склад', storageHTML(w))
+  if (a === 'production' || a.startsWith('produce')) {
+    if (a !== 'production') industry = Number(a.slice(7))
+    return open('production', 'Производство', productionHTML(w, industry))
+  }
   if (a === 'research')
     return open(
       'research',
       'Программы города',
-      researchHTML(w) + btn('economy', 'К службам'),
+      researchHTML(w) + btn('economy', 'Профиль города'),
     )
   if (a.startsWith('adopt')) {
     sync(w, Date.now(), speed)
@@ -733,13 +791,16 @@ function action(a: string): void {
             '</p><p>Бригада на месте. Осталось ' +
             Math.ceil(j.left / 1000) +
             ' с на скорости 1×.</p>' +
-            btn('speed', 'Ускорить до 1200×', 'primary') +
+            btn('speed', 'Ускорить до 20×', 'primary') +
             btn('zoom', 'К стройке'),
         )
       }
       break
     case 'speed':
-      $('fast').click()
+      sync(w, Date.now(), speed)
+      speed = rules.fast
+      w.paused = false
+      save()
       close()
       break
     case 'sections':
@@ -760,8 +821,15 @@ function action(a: string): void {
     case 'economy':
       open(
         'economy',
-        'Службы города',
-        btn('research', 'Программы города · ' + fmt(w.science) + ' иссл.') +
+        'Профиль города',
+        btn('staff', icon('briefcase-business') + 'Занятость и помещения') +
+          btn(
+            'research',
+            icon('flask-conical') +
+              'Программы города · ' +
+              fmt(w.science) +
+              ' иссл.',
+          ) +
           economyHTML(w) +
           btn('sections', 'Проекты этажей'),
       )
@@ -833,9 +901,21 @@ file.onchange = async () => {
 main.onclick = (e) => {
   const b = (e.target as Element).closest('button')
   if (!b) return
-  if (b.dataset.action) return action(b.dataset.action)
   const id = b.id
-  if (['pause', 'normal', 'fast', 'skip'].includes(id)) {
+  if (id === 'camera') {
+    $('tools').classList.toggle('expanded')
+    b.setAttribute(
+      'aria-expanded',
+      String($('tools').classList.contains('expanded')),
+    )
+    return
+  }
+  if (!['plus', 'minus', 'turn'].includes(id)) {
+    $('tools').classList.remove('expanded')
+    $('camera').setAttribute('aria-expanded', 'false')
+  }
+  if (b.dataset.action) return action(b.dataset.action)
+  if (['pause', 'fast', 'skip'].includes(id)) {
     const previous = w.job,
       work = w.works
     sync(w, Date.now(), speed)
@@ -844,8 +924,11 @@ main.onclick = (e) => {
       completedRoom = -1
       advance(w, rules.day * 30)
     } else {
-      w.paused = id === 'pause'
-      speed = id === 'fast' ? rules.fast : 1
+      if (id === 'pause') w.paused = !w.paused
+      else {
+        w.paused = false
+        speed = speed === 1 ? 5 : speed === 5 ? rules.fast : 1
+      }
     }
     if (previous && !w.job) finished = previous.site
     if (work && !w.works) completedRoom = work.id
@@ -896,7 +979,11 @@ window.onpagehide = leave
 function refresh() {
   const scroll = panel.scrollTop
   const opened = Array.from(panel.querySelectorAll('details'), (d) => d.open)
-  if (view === 'economy') action('economy')
+  if (
+    view.startsWith('chart') ||
+    ['economy', 'production', 'staff', 'storage', 'alerts'].includes(view)
+  )
+    action(view)
   else if (view === 'research') action('research')
   else if (view === 'sector') showRoom(room, false)
   else if (view === 'job') {
@@ -934,5 +1021,5 @@ if (!engine)
   open(
     'webgl',
     'Нужен WebGL 2',
-    '<p>Для объёмной модели откройте игру в браузере с аппаратным ускорением. Управление городом доступно через «Этажи» и «Службы».</p>',
+    '<p>Для объёмной модели откройте игру в браузере с аппаратным ускорением. Управление городом доступно через «Выпуск» и профиль города.</p>',
   )

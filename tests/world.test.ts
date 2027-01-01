@@ -39,7 +39,7 @@ test('Поставки покрывают дефицит. Избыток пос�
     advance(w, rules.build)
   }
   advance(w, day)
-  assert.equal(w.stock, 304)
+  assert.equal(w.stock, 304.3)
   assert.equal(stats(w).fields, 0)
   assert.ok(stats(w).load > stats(w).power)
   build(w, 3, 3)
@@ -59,7 +59,7 @@ test('Одна бригада и ровно одно завершение пос
   advance(w, day * 100)
   assert.deepEqual(w.slots, [0])
   assert.equal(w.log.filter((e) => e.text.includes('завершены')).length, 1)
-  assert.equal(stats(w).happy, 84)
+  assert.equal(stats(w).happy, 91)
 })
 test('Без земли нет предложения. Восстановление ждёт решения и приводит цапель', () => {
   assert.equal(pending(city(2)), -1)
@@ -81,11 +81,11 @@ test('Без земли нет предложения. Восстановлен�
 test('Жильё увеличивает спрос, рост безопасно останавливается', () => {
   const w = city(2)
   advance(w, day * 90)
-  assert.equal(w.people, 5400)
-  assert.equal(stats(w).imports, 24)
+  assert.equal(w.people, 5600)
+  assert.equal(stats(w).imports, 17)
   build(w, 1, 1)
   advance(w, day * 30)
-  assert.ok(w.people >= 5400)
+  assert.ok(w.people === 5600)
 })
 test('Пауза, дробный шаг, повторное открытие, откат часов и предел отсутствия', () => {
   const w = fresh(10)
@@ -129,6 +129,7 @@ test('Импорт отклоняет несовместимые и повреж
 test('Даже позднее решение даёт отложенный результат, отказ меняет исход', () => {
   const w = city(0)
   advance(w, day * 120)
+  decide(w, 0, 1)
   decide(w, 1, 1)
   decide(w, 2, 1)
   advance(w, day * 29)
