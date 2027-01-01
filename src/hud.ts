@@ -31,7 +31,6 @@ import {
   sectorLabel,
   terraceIds,
   indexOfSite,
-  modes,
 } from './economy'
 import { sample, type World } from './world'
 
@@ -175,34 +174,37 @@ const short = (v: number) =>
   v >= 10000 ? (v / 1000).toFixed(1) + 'к' : String(Math.round(v))
 export function hud(w: World, s: Overview) {
   const numbers = sample(w, s)
-  return resourceKinds
-    .slice(0, 5)
-    .map((k, i) => {
-      const a = numbers[i * 2],
-        b = numbers[i * 2 + 1]
-      const warn = i < 3 ? a > b : a >= b
-      return (
-        '<button aria-label="' +
-        resourceNames[i] +
-        ' ' +
-        format(a) +
-        ' / ' +
-        format(b) +
-        '" data-action="chart' +
-        i +
-        '" style="--ink:' +
-        palette[k] +
-        '" class="stat ' +
-        (warn ? 'low' : '') +
-        '">' +
-        icon(symbols[k]) +
-        '<b>' +
-        short(a) +
-        (i === 4 ? '' : '/' + short(b)) +
-        '</b></button>'
-      )
-    })
-    .join('')
+  return (
+    resourceKinds
+      .slice(0, 3)
+      .map((k, i) => {
+        const a = numbers[i * 2],
+          b = numbers[i * 2 + 1]
+        const warn = a > b
+        return (
+          '<button aria-label="' +
+          resourceNames[i] +
+          ' ' +
+          format(b) +
+          ' при спросе ' +
+          format(a) +
+          '" data-action="chart' +
+          i +
+          '" style="--ink:' +
+          palette[k] +
+          '" class="stat ' +
+          (warn ? 'low' : '') +
+          '">' +
+          icon(symbols[k]) +
+          '<b>' +
+          (i === 2 ? format(b) : short(b)) +
+          '/' +
+          (i === 2 ? format(a) : short(a)) +
+          '</b></button>'
+        )
+      })
+      .join('') + link('treasury', icon('coins') + short(w.cash), 'stat gold')
+  )
 }
 export function resourceHTML(w: World, i: number) {
   const s = system(w),
@@ -213,11 +215,12 @@ export function resourceHTML(w: World, i: number) {
       ? ['Нужно', 'Доступно']
       : i > 2
         ? ['Запас', 'Лимит']
-        : ['Расход', 'Выработка']
+        : ['Выработка', 'Расход']
+  const order = i < 3 ? [1, 0] : [0, 1]
   const rows = [...w.history, values]
   const peak = Math.max(1, ...rows.flatMap((row) => [row[j], row[j + 1]]))
-  const graph = [0, 1]
-    .map((n) => {
+  const graph = order
+    .map((n, index) => {
       const points = rows.map((row, t) => [
         6 + (288 * t) / Math.max(1, rows.length - 1),
         96 - (90 * row[j + n]) / peak,
@@ -225,7 +228,7 @@ export function resourceHTML(w: World, i: number) {
       const end = points.at(-1)!
       return (
         '<g stroke="' +
-        (n ? '#83efce' : '#ffb867') +
+        (index ? '#b54b14' : '#127461') +
         '"><polyline stroke-width="3" fill="none" points="' +
         points.join(' ') +
         '"/><circle cx="' +
@@ -241,7 +244,11 @@ export function resourceHTML(w: World, i: number) {
     legend
       .map(
         (name, n) =>
-          '<span>' + name + ' <b>' + format(values[j + n]) + '</b></span>',
+          '<span>' +
+          name +
+          ' <b>' +
+          format(values[j + order[n]]) +
+          '</b></span>',
       )
       .join('') +
     '</div>' +
@@ -252,7 +259,7 @@ export function resourceHTML(w: World, i: number) {
         w.history.length +
         ' дн. назад → сейчас</small>'
       : '<div class="compare">' +
-        [0, 1]
+        order
           .map(
             (n) =>
               '<i style="width:' + (values[j + n] * 100) / peak + '%"></i>',
@@ -307,7 +314,8 @@ export function alertsHTML(w: World) {
 export function floorSummary(w: World, n: number) {
   const start = (n - 1) * 8
   const types = kinds(w).slice(start, start + 8)
-  const busy = w.works?.id ?? (w.job ? indexOfSite(w.job.site) : -1)
+  const busy =
+    w.works?.id ?? (w.job && w.job.site < 9 ? indexOfSite(w.job.site) : -1)
   const { assigned, jobs } = workforce(w)
   const total = (a: number[]) =>
     a.slice(start, start + 8).reduce((x, y) => x + y, 0)
@@ -369,7 +377,7 @@ export function floorStrip(w: World, n: number, interactive = true) {
     '</span>'
   )
 }
-export function workersHTML(w: World) {
+export function workersHTML(w: World, services = '') {
   const { staff: s } = system(w)
   return (
     '<div class="summaryBlock">' +
@@ -385,18 +393,23 @@ export function workersHTML(w: World) {
       ? 'не хватает ' + format(s.required - s.available)
       : 'свободно ' + format(s.available - s.employed)) +
     '</small>' +
-    [7, 6, 5, 4, 3, 2, 1]
-      .map(
-        (n) =>
-          '<div class="deck"><strong>' +
-          n +
-          ' · ' +
-          floorNames[n - 1] +
-          '</strong>' +
-          floorStrip(w, n) +
-          '</div>',
-      )
-      .join('')
+    '<div class="split">' +
+    link('floorsView', 'По этажам', services ? '' : 'active') +
+    link('servicesView', 'По службам', services ? 'active' : '') +
+    '</div>' +
+    (services ||
+      [7, 6, 5, 4, 3, 2, 1]
+        .map(
+          (n) =>
+            '<div class="deck"><strong>' +
+            n +
+            ' · ' +
+            floorNames[n - 1] +
+            '</strong>' +
+            floorStrip(w, n) +
+            '</div>',
+        )
+        .join(''))
   )
 }
 export function storageHTML(w: World) {
@@ -428,9 +441,9 @@ export function storageHTML(w: World) {
       1,
       'Продукты',
       format(w.stock),
-      format(s.need) +
+      format(s.food) +
         ' / ' +
-        format(s.food) +
+        format(s.need) +
         ' · ввоз ' +
         format(s.imports) +
         ' · ' +
@@ -485,7 +498,11 @@ function units(w: World, k: number) {
         const status =
           w.works?.id === id
             ? 'Идут работы'
-            : (sector.kind < 0 ? 'Проект террасы' : modes[sector.mode]) +
+            : (sector.kind < 0
+                ? 'Терраса'
+                : sector.mode === 3
+                  ? 'Пауза'
+                  : 'Работает') +
               ' · ' +
               data.staff.assigned[id] +
               '/' +

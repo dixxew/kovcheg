@@ -10,6 +10,8 @@ export function valleyKey(w: World) {
   return [
     Math.floor((w.day % 360) / 90),
     ...w.land.map((_, i) => stage(w, i)),
+    w.farms.join(','),
+    w.job && w.job.site >= 9 ? w.job.site : null,
     w.flood,
     w.day - w.land[0] >= 180,
   ].join('/')
@@ -121,9 +123,9 @@ export function makeValley(w: World) {
       add('rock', x, -0.74, z, 2.1, 0.14, 2.1, 0x52bbca)
     }
   }
-  for (let i = 0; i < 3300; i++) {
-    const x = random() * 195 - 97,
-      z = random() * 195 - 97
+  for (let i = 0; i < 5000; i++) {
+    const x = random() * 245 - 122,
+      z = random() * 245 - 122
     if (
       Math.hypot(x, z) < 22 ||
       Math.abs(z - river(x)) < 6 ||
@@ -163,6 +165,18 @@ export function makeValley(w: World) {
       add('block', x - 6, 0.89, z - 4, 4, 2.7, 3, 0xe0cd9d)
       add('block', x - 6, 2.4, z - 4, 4.6, 0.6, 3.8, 0xac5739)
     }
+    if (w.farms.includes(i) || w.job?.site === i + 9) {
+      // A compact greenhouse on the edge leaves the plot free to rewild.
+      const built = w.farms.includes(i)
+      const edge = z + (i === 2 ? -6 : 6)
+      add('block', x, -0.1, edge, 8, 0.9, 3, 0xf4d39c)
+      if (built) add('block', x, 1.1, edge, 7.8, 1.7, 2.8, 0x52cdb1)
+      for (let j = -4; j <= 4; j += 2) {
+        for (const side of [-1, 1])
+          add('block', x + j, 1, edge + side * 1.45, 0.16, 2, 0.15, 0xffedcd)
+        add('block', x + j, 2, edge, 0.16, 0.18, 3, 0xffedcd)
+      }
+    }
     if (i === 1) {
       add('block', x, -0.3, z, 18, 0.4, 2, 0x5c6660)
       for (let j = -8; j < 9; j += 3)
@@ -184,6 +198,7 @@ export function makeValley(w: World) {
         const u = random() * 17 - 8.5,
           v = random() * 12 - 6
         if (!i && w.flood === 1 && Math.hypot(u, v * 1.4) < 7) continue
+        if (Math.abs(u) < 4.5 && (i === 2 ? -v : v) > 4) continue
         if (s === 2)
           add('rock', x + u, -0.28, z + v, 0.53, 0.77, 0.53, 0xa9c95e)
         else

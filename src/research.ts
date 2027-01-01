@@ -97,36 +97,3 @@ export function adopt(w: World, i: number) {
     p.title + ' · ' + p.voice,
   )
 }
-export function researchHTML(w: World) {
-  return (
-    '<div class="economy"><div class="funds"><span>Материалы <b>' +
-    w.materials +
-    '</b></span><span>Исследования <b>' +
-    w.science +
-    '</b></span></div><small>Постоянные решения для всего города. Внедрение не занимает строительную бригаду.</small>' +
-    programs
-      .map((p, i) => {
-        const done = w.flags.includes(p.key),
-          why = unavailable(w, i)
-        return (
-          '<details><summary>' +
-          p.title +
-          '<small>' +
-          (done ? '✓ Внедрено' : p.science + ' иссл. · ' + p.cost + ' мат.') +
-          '</small></summary><p>' +
-          p.effect +
-          '</p>' +
-          (done
-            ? '<small>' + p.voice + '</small>'
-            : why
-              ? '<small class="deficit">' + why + '</small>'
-              : '<button class="primary" data-action="adopt' +
-                i +
-                '">Внедрить</button>') +
-          '</details>'
-        )
-      })
-      .join('') +
-    '</div>'
-  )
-}

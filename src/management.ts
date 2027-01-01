@@ -17,7 +17,6 @@ import {
   balance,
   policies,
   floorSite,
-  modes,
   names,
   output,
   project,
@@ -77,7 +76,9 @@ function jobHTML(w: World, id = -1) {
     return w.job
       ? button(
           'back' + w.job.site,
-          'Бригада занята · ' + projects[w.job.kind][0] + ' →',
+          'Бригада занята · ' +
+            (w.job.site >= 9 ? 'Ферма' : projects[w.job.kind][0]) +
+            ' →',
         )
       : ''
   const title = names[j.kind] + ' · ' + Math.ceil(j.left / 1000) + ' с на 1×'
@@ -121,6 +122,7 @@ function forecast(w: World, id: number, kind: number) {
     .filter(([n]) => round(n) !== 0)
     .map(([v, u]) => signed(v) + ' ' + u)
   const price =
+    (p.price ? p.price + ' монет · ' : '') +
     p.cost +
     ' мат.' +
     (p.science ? ' и ' + p.science + ' иссл.' : '') +
@@ -176,55 +178,109 @@ export function sectorHTML(w: World, id: number): string {
         ),
     )
   }
-  const staff = system(w).staff
+  const city = system(w),
+    staff = city.staff
   const v = output(s, id, staff.efficiency[id])
+  const off = s.mode === 3
+  const metrics = [
+    [city.happy, 100],
+    [city.food, city.need],
+    [city.capacity, w.people],
+    [city.power, city.load],
+    [w.materials, city.storage],
+    [city.logistics, city.imports],
+    [city.health, 100],
+    [city.education, 100],
+    [city.meals, 100],
+    [city.water, city.thirst],
+    [w.science, 500],
+    [w.materials, city.storage],
+  ]
+  const [total, goal] = metrics[s.kind]
+  const low = [4, 10, 11].includes(s.kind) ? total >= goal : total < goal
+  const locked = w.works?.id === id
   let body =
-    '<div class="level">' +
+    '<div class="unitHead">' +
     badge(s.kind) +
     '<span>' +
     sectorLabel(id) +
-    '<strong>Уровень ' +
+    ' · <strong>Ур. ' +
     s.level +
-    ' / 3</strong></span>' +
-    [1, 2, 3]
-      .map((n) => '<i class="' + (n <= s.level ? 'achieved' : '') + '"></i>')
-      .join('') +
+    '</strong></span>' +
+    (s.kind === 2 || locked
+      ? ''
+      : '<button class="toggle" aria-label="' +
+        (off ? 'Включить' : 'Остановить') +
+        '" data-action="econ-mode-' +
+        id +
+        '-' +
+        (off ? 1 : 3) +
+        '">' +
+        icon(off ? 'play' : 'pause') +
+        '</button>') +
     '</div>' +
-    meter(
-      icon('users-round') + ' На смене',
-      staff.assigned[id] + ' / ' + staff.jobs[id] + ' чел.',
-      staff.assigned[id] < staff.jobs[id],
-    ) +
-    meter(
-      'Эффективность',
-      s.kind === 11 ? '—' : Math.round(staff.efficiency[id] * 100) + '%',
-    ) +
-    meter('Выпуск', summary(s, id, staff.efficiency[id])) +
+    '<div class="figures"><div><small>Выпуск</small><strong class="' +
+    (off ? 'danger' : '') +
+    '">' +
+    (off ? 'Пауза' : summary(s, id, staff.efficiency[id])) +
+    '</strong></div><div><small>Город</small><strong class="' +
+    (low ? 'danger' : '') +
+    '">' +
+    format(total) +
+    ' / ' +
+    format(goal) +
+    '</strong></div></div>' +
+    '<progress class="' +
+    (low ? 'low' : '') +
+    '" max="' +
+    Math.max(1, goal) +
+    '" value="' +
+    total +
+    '"></progress>'
+  if (locked) return wrap(body + jobHTML(w, id) + button('crew', 'К бригаде'))
+  if (w.job || w.works)
+    body += button('crew', icon('hard-hat') + ' Бригада занята')
+  else if (s.level < 3 && !off) {
+    const p = project(w, id, s.kind)
+    body += p.why
+      ? button(
+          w.cash < p.price || w.science < p.science ? 'treasury' : 'storage',
+          p.why + ' →',
+        )
+      : button(
+          'econ-build-' + id + '-' + s.kind,
+          icon('chevrons-up') +
+            (s.kind === 1
+              ? ' Улучшить до ' +
+                format(output(p.target, id, staff.efficiency[id]).food) +
+                ' т'
+              : ' Улучшить · ' + p.target.level) +
+            ' · ' +
+            icon('coins') +
+            p.price +
+            ' ' +
+            icon('warehouse') +
+            p.cost +
+            (p.science ? ' ' + icon('flask-conical') + p.science : ''),
+          'primary',
+        )
+  }
+  body +=
+    '<details><summary>Подробнее</summary>' +
+    meter('Смена', staff.assigned[id] + '/' + staff.jobs[id]) +
+    meter('Эффективность', Math.round(staff.efficiency[id] * 100) + '%') +
     meter(
       'Расход',
-      icon('zap') +
-        format(v.load) +
-        (v.thirst ? ' · ' + icon('droplets') + format(v.thirst) : ''),
-    )
-  if (w.works?.id === id) return wrap(body + jobHTML(w, id))
-  body +=
-    '<div class="shifts">' +
-    modes
-      .slice(0, s.kind === 2 ? 3 : 4)
-      .map(
-        (name, i) =>
-          `<button aria-label="${name}" data-action="econ-mode-${id}-${i}" aria-pressed="${s.mode === i}">${['75%', '100%', '150%', 'Выкл.'][i]}</button>`,
-      )
-      .join('') +
-    '</div>' +
+      icon('zap') + format(v.load) + ' ' + icon('droplets') + format(v.thirst),
+    ) +
     resources(w) +
-    jobHTML(w, id)
-  if (s.level < 3) body += forecast(w, id, s.kind)
+    (s.level < 3 && !off ? forecast(w, id, s.kind) : '')
   if (terrace >= 0)
     return wrap(
       body +
         button('back' + (6 + terrace), 'Отзыв жителя') +
-        button('produce1', 'Все фермы'),
+        button('produce1', 'Все фермы') +
+        '</details>',
     )
   body +=
     '<details><summary>Перепланировка</summary>' +
@@ -236,7 +292,8 @@ export function sectorHTML(w: World, id: number): string {
     body +
       button('produce' + s.kind, icon('factory') + 'Все объекты службы') +
       (site < 6 ? button('back' + site, 'Проект всего этажа →') : '') +
-      button('econ-summary', 'Баланс города →'),
+      button('econ-summary', 'Баланс города →') +
+      '</details>',
   )
 }
 
@@ -244,7 +301,7 @@ export function economyHTML(w: World): string {
   const s = system(w)
   const alerts: string[] = []
   function link(k: number, text: string) {
-    let id = w.sectors.findIndex((v) => v.kind === k && v.mode !== 2)
+    let id = w.sectors.findIndex((v) => v.kind === k && v.mode === 3)
     if (id < 0) id = w.sectors.findIndex((v) => v.kind === k)
     if (id < 0) {
       id = w.sectors.findIndex(
@@ -254,7 +311,7 @@ export function economyHTML(w: World): string {
     }
     if (id >= 0) alerts.push(button('sector' + id, text + ' →', 'advice'))
   }
-  if (s.load > s.power) link(3, 'Экономия света · усилить генерацию')
+  if (s.load > s.power) link(3, 'Экономия света · добавить генерацию')
   if (s.water < s.thirst) link(9, 'Нужно больше чистой воды')
   if (s.imports > s.logistics) link(5, 'Добавить грузовые рейсы')
   if (s.imports > 0) link(1, 'Сократить ввоз еды')

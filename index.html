@@ -22,9 +22,12 @@
           aria-label="Профиль города"
           data-action="economy"
         ></button>
-        <button id="hide" aria-label="Скрыть интерфейс">
-          <i data-lucide="eye-off"></i>
-        </button>
+        <button
+          id="builders"
+          data-action="crew"
+          aria-label="Строители"
+        ></button>
+        <button id="day" aria-label="Пропустить день">+1 д.</button>
         <button id="settings" aria-label="Настройки">
           <i data-lucide="settings"></i>
         </button>
@@ -35,7 +38,9 @@
       <div id="pins"></div>
       <div id="tools">
         <button id="cut"><i data-lucide="layers"></i>Разрез</button>
-        <button id="valley"><i data-lucide="trees"></i>Долина</button>
+        <button id="hide" aria-label="Скрыть интерфейс">
+          <i data-lucide="eye-off"></i>
+        </button>
         <button id="manage"><i data-lucide="building-2"></i>Этажи</button>
         <button id="tags" hidden aria-label="Подписи объектов">
           <i data-lucide="tags"></i>
@@ -55,6 +60,7 @@
       </div>
       <div id="dock">
         <div id="details" hidden></div>
+        <div id="goal"></div>
         <div id="actions">
           <button id="camera" aria-label="Виды и камера">
             <i data-lucide="orbit"></i>
@@ -76,10 +82,13 @@
           </div>
           <nav>
             <button id="city"><i data-lucide="building-2"></i>Город</button>
-            <button id="production"><i data-lucide="sprout"></i>Выпуск</button>
-            <button id="storage"><i data-lucide="warehouse"></i>Склад</button>
-
-            <button id="log"><i data-lucide="book-open"></i>Хроника</button>
+            <button id="valley"><i data-lucide="trees"></i>Долина</button>
+            <button data-action="treasury">
+              <i data-lucide="coins"></i>Казна
+            </button>
+            <button data-action="research">
+              <i data-lucide="flask-conical"></i>Наука
+            </button>
           </nav>
         </footer>
       </div>

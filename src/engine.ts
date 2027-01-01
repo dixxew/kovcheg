@@ -65,14 +65,6 @@ export function createEngine(
   const rim = new T.DirectionalLight(0xd0eeff, 1.15)
   rim.position.set(13, 20, -42)
   scene.add(sun, sky, rim)
-  const ground = new T.Mesh(
-    new T.PlaneGeometry(200, 200),
-    new T.ShadowMaterial({ opacity: 0.2, color: 0x27405a }),
-  )
-  ground.rotation.x = -Math.PI / 2
-  ground.position.y = -1
-  ground.receiveShadow = true
-  scene.add(ground)
   const tower = createTower()
   const floors = tower.floors.map((shell, i) => {
     const floor = new T.Group()
@@ -148,14 +140,14 @@ export function createEngine(
       tall = innerHeight - top - bottom
     const span =
       mode === 'valley'
-        ? 91
+        ? 105
         : mode === 'floor'
           ? (floor === 1
               ? 22
               : floor === 4 || floor === 6
                 ? radius(floor - 1)
                 : radius(floor)) * 2.28
-          : 46
+          : 52
     const h = mode === 'valley' ? 78 : mode === 'floor' ? span * 0.95 : 43
     scale = Math.max(0.5, Math.min(wide / span, tall / h)) * current.zoom
     const x = (left - right) / 2 + shiftX,
@@ -188,13 +180,13 @@ export function createEngine(
       const p = new T.Vector3(x, mode === 'valley' ? 3 : 1.55, z).project(
         camera,
       )
-      const u = limit(((p.x + 1) * innerWidth) / 2, 52, innerWidth - 52),
+      const u = limit(((p.x + 1) * innerWidth) / 2, 23, innerWidth - 23),
         v = ((1 - p.y) * innerHeight) / 2
       node.hidden =
         v < top + 12 ||
         v > innerHeight - bottom - 15 ||
         Math.abs(p.x) > 1.1 ||
-        used.some((pos) => Math.abs(pos.x - u) < 98 && Math.abs(pos.y - v) < 34)
+        used.some((pos) => Math.abs(pos.x - u) < 40 && Math.abs(pos.y - v) < 40)
       if (!node.hidden) {
         used.push({ x: u, y: v })
         node.style.left = u + 'px'
@@ -213,7 +205,7 @@ export function createEngine(
           ? 0.88
           : mode === 'cut'
             ? 0.25
-            : 0.35
+            : 0.51
     target.set(
       0,
       mode === 'floor' ? (floor > 1 ? -1 : 1) : mode === 'valley' ? 1 : 12,
@@ -269,7 +261,7 @@ export function createEngine(
     tower.setSectors(
       types,
       w.policies[1],
-      w.works?.id ?? (w.job ? indexOfSite(w.job.site) : -1),
+      w.works?.id ?? (w.job && w.job.site < 9 ? indexOfSite(w.job.site) : -1),
     )
     stamp = key
     const night = phase === 1
@@ -278,19 +270,16 @@ export function createEngine(
     sun.intensity = night ? 0.58 : 2.4
     sun.color.set(night ? 0x93bdff : phase === 3 ? 0xffce98 : 0xfff0d7)
     rim.intensity = night ? 0.83 : 1.15
-    const outdoors = mode === 'valley',
-      cut = mode === 'cut'
+    const cut = mode === 'cut'
     const show = visible(solo ? floor : 0, cut ? state.hidden : new Set())
-    if (outdoors && valleyKey(w) !== vkey) {
+    if (valleyKey(w) !== vkey) {
       if (valley) release(valley.root)
       valley = makeValley(w)
       vkey = valleyKey(w)
       scene.add(valley.root)
     }
-    if (valley) valley.root.visible = outdoors
-    scene.fog = outdoors ? new T.Fog(0xc0d9df, 161, 225) : null
-    ground.visible = !outdoors
-    ground.position.y = solo ? -1 - (floor - 1) * 3.6 : -1
+    if (valley) valley.root.position.y = solo ? -3.6 * (floor - 1) : 0
+    scene.fog = new T.Fog(0xc0d9df, 143, 204)
     tower.base.visible = !solo || floor === 1
     if (change || quiet) fade = solo && !quiet && floor < 7 ? 0.48 : 0
     tower.roof.visible = !solo && show.includes(7)
@@ -365,8 +354,7 @@ export function createEngine(
     tower.tick(elapsed)
     if (mode === 'floor' && floors[floor - 1].interior)
       animateRooms(floors[floor - 1].interior!, elapsed)
-    if (valley && mode === 'valley')
-      valley.train.position.x = ((elapsed * 9 + 55) % 165) - 75
+    if (valley) valley.train.position.x = ((elapsed * 9 + 55) % 165) - 75
     project()
     if (reposition) positionLabels()
     gl.render(scene, camera)
@@ -392,7 +380,6 @@ export function createEngine(
     scene.traverseVisible((o) => {
       if (
         o instanceof T.Mesh &&
-        o !== ground &&
         o !== spotlight &&
         !(o instanceof T.InstancedMesh)
       )

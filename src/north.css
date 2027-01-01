@@ -1,0 +1,307 @@
+:root {
+  --paper: #fff9e9;
+  --deep: #103b40;
+  --pine: #103b40;
+}
+#stats,
+body:is([data-mode='floor'], [data-mode='cut']) #stats {
+  background: var(--pine);
+  padding: 3px;
+}
+header {
+  top: calc(59px + var(--top));
+}
+#date {
+  background: var(--paper);
+  padding: 7px;
+  border-radius: 12px;
+  box-shadow: var(--bevel);
+}
+header button,
+#residents {
+  padding: 0 7px;
+  gap: 4px;
+  white-space: nowrap;
+  min-height: 38px;
+}
+nav button.active svg {
+  color: #ffd172;
+}
+#goal {
+  width: min(100%, 354px);
+}
+#goal button {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  background: var(--paper);
+  color: var(--pine);
+  padding: 10px 15px;
+  box-shadow: var(--bevel);
+  border-radius: 18px;
+}
+#goal span,
+.unitHead,
+.split {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+progress {
+  width: 100%;
+  display: block;
+  border: none;
+  background: #d3dfd3;
+  border-radius: 10px;
+  overflow: hidden;
+  height: 8px;
+  grid-column: 1/-1;
+  accent-color: var(--fill);
+  --fill: #158467;
+}
+progress.low,
+#goal progress {
+  --fill: #ef8836;
+}
+progress::-webkit-progress-bar {
+  background: #d3dfd3;
+}
+progress::-webkit-progress-value {
+  background: var(--fill);
+  border-radius: 10px;
+  transition: width 0.25s;
+}
+#pins .mapLabel {
+  padding: 0;
+  width: 41px;
+  height: 41px;
+  min-height: 40px;
+  min-width: 40px;
+  border: 2px solid var(--paper);
+  background: var(--pine);
+  color: #abf2cc;
+  box-shadow: 0 4px 10px #09282b66;
+}
+#pins .mapLabel:after {
+  width: 3px;
+  height: 9px;
+  bottom: -9px;
+  transform: none;
+  border-radius: 4px;
+}
+#pins .mapLabel b {
+  position: absolute;
+  top: -6px;
+  right: -5px;
+  padding: 2px 5px;
+  background: var(--paper);
+  color: var(--pine);
+  border-radius: 7px;
+}
+#pins .off,
+#pins .mapLabel:hover {
+  background: #ffbc51;
+  color: var(--pine);
+}
+section {
+  --mint: #096952;
+  --gold: #a33f1e;
+  --edge: 1px solid #264a4421;
+  color: var(--pine);
+  background: var(--paper);
+  color-scheme: light;
+  padding: 16px;
+  box-shadow: 0 10px 30px #06232552;
+}
+section h2 {
+  font:
+    700 20px/1.3 Manrope,
+    sans-serif;
+  letter-spacing: -0.4px;
+}
+section :is(p, small, .chartHead span),
+section .economy :is(.metric span, .funds) {
+  color: #46615f;
+}
+section .danger,
+#body .danger,
+#body .negative {
+  color: #a63616;
+}
+#body .positive {
+  color: var(--mint);
+}
+#close,
+section button:not(#close) {
+  background: #e8ecdc;
+  border: 0;
+}
+#body button.primary:not(#close) {
+  background: linear-gradient(#ffcf73, #ffab3d);
+  box-shadow: inset 0 -3px #c46b22;
+  justify-content: center;
+}
+#body .industries .chosen,
+#body button.active,
+#body .split button.active {
+  background: var(--pine);
+  color: white;
+}
+#body .gauge {
+  background: #cad9ce;
+}
+#body .economy details {
+  border-top: var(--edge);
+}
+.unitHead span:nth-child(2) {
+  flex: 1;
+}
+#body .toggle:not(#close) {
+  width: 44px;
+  margin: 0;
+}
+.figures {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 12px 0;
+}
+.figures div:last-child {
+  text-align: right;
+}
+.figures strong {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 17px;
+}
+.figures div:last-child strong {
+  justify-content: flex-end;
+}
+.strip {
+  background: #e9eddf;
+  border-radius: 13px;
+  font-size: 14px;
+  padding: 10px 12px;
+  margin: 9px 0;
+}
+.tiles,
+.branch {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+}
+#body :is(.tiles, .branch) button:not(#close) {
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  gap: 4px;
+}
+#body .split button:not(#close) {
+  justify-content: center;
+  flex: 1;
+  padding: 6px;
+}
+.branch {
+  position: relative;
+  isolation: isolate;
+  margin: 15px 0;
+}
+.branch:before {
+  content: '';
+  position: absolute;
+  top: 24px;
+  left: 16%;
+  right: 16%;
+  height: 3px;
+  background: #a0b09d;
+  z-index: -1;
+}
+#body .branch button:not(#close) {
+  background: none;
+  border: 0;
+  margin: 0;
+  padding: 0;
+  font-size: 12px;
+  text-align: center;
+  justify-content: flex-start;
+}
+.branch span {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: var(--pine);
+  color: var(--paper);
+}
+.branch .done span {
+  background: var(--mint);
+}
+.branch .locked span {
+  color: #4b6865;
+  background: #e4eadc;
+  border: 3px solid #bdcbbb;
+}
+.branch .chosen span {
+  outline: 3px solid #f88d20;
+  outline-offset: 2px;
+}
+@media (max-width: 500px) {
+  header {
+    gap: 3px;
+    justify-content: space-between;
+  }
+  #date {
+    font-size: 10px;
+    padding: 6px 4px;
+    margin: 0;
+  }
+  header button,
+  #residents {
+    font-size: 11px;
+    padding: 0 5px;
+  }
+  #layers,
+  body:is([data-mode='floor'], [data-mode='cut']) #layers {
+    top: calc(103px + var(--top));
+  }
+}
+@media (max-width: 370px) {
+  header:has(#alerts:not([hidden])) #date {
+    display: none;
+  }
+}
+main:has(section[data-view='sector']:not([hidden])) #pins {
+  display: block !important;
+}
+#pins .mapLabel.chosen {
+  background: #ffbc51;
+  color: var(--pine);
+}
+#stats .stat.gold,
+#stats button.stat.gold svg {
+  color: #ffd172;
+}
+section .chartHead span {
+  color: #127461;
+}
+section .chartHead span + span {
+  color: #a63f12;
+}
+.compare i {
+  background: #127461;
+}
+.compare i + i {
+  background: #b54b14;
+}
+@media (min-height: 640px) {
+  main:has(section:not([hidden])) #stats {
+    display: flex !important;
+  }
+  section {
+    max-height: min(80dvh, calc(100dvh - 90px - var(--top) - var(--bottom)));
+  }
+}

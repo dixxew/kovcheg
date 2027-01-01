@@ -47,6 +47,7 @@ export const indexOfSite = (site: number) =>
   [40, 32, 24, 16, 8, 0, ...terraceIds][site]
 export type Sector = { kind: number; level: number; mode: number }
 export type Works = {
+  paid?: number
   id: number
   kind: number
   left: number
@@ -150,6 +151,7 @@ const start = sum(original())
 export function system(w: World) {
   const staff = workforce(w)
   const net = sum(w.sectors, staff.efficiency)
+  net.food += 4 * w.farms.length
   // Programmes are city infrastructure and remain after their founding room moves.
   if (w.flags.includes('heat')) net.load -= 5
   if (w.flags.includes('mist')) net.water += 120
@@ -292,6 +294,7 @@ export function project(w: World, id: number, kind: number) {
   const cost = upgrade
     ? constructionCost[kind] * (level - 1)
     : constructionCost[kind] + 8
+  const price = upgrade ? 90 * s.level : 0
   const science = level === 3 ? 40 : 0
   const duration = upgrade ? (level === 2 ? 24000 : 36000) : 42000
   const target = { kind, level, mode: upgrade ? s.mode : 1 }
@@ -305,12 +308,14 @@ export function project(w: World, id: number, kind: number) {
           ? 'Достигнут максимальный уровень.'
           : capacityLoss > 0 && system(w).capacity - capacityLoss < w.people
             ? 'Сначала добавьте жильё для переселения.'
-            : cost > w.materials
-              ? 'Недостаёт материалов · ' + round(cost - w.materials) + ' ед.'
-              : science > w.science
-                ? 'Недостаёт исследований · ' +
-                  round(science - w.science) +
-                  ' ед.'
-                : ''
-  return { cost, science, duration, target, why, upgrade }
+            : price > w.cash
+              ? 'Не хватает монет · ' + (price - w.cash)
+              : cost > w.materials
+                ? 'Недостаёт материалов · ' + round(cost - w.materials) + ' ед.'
+                : science > w.science
+                  ? 'Недостаёт исследований · ' +
+                    round(science - w.science) +
+                    ' ед.'
+                  : ''
+  return { price, cost, science, duration, target, why, upgrade }
 }
