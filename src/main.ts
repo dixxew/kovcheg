@@ -20,6 +20,7 @@ import {
   Zap,
   Wheat,
   Heart,
+  Rotate3d,
   Hammer,
 } from 'lucide'
 import {
@@ -41,6 +42,14 @@ import {
   stats,
   sync,
 } from './world'
+import {
+  floorOf,
+  level,
+  renderCut,
+  pick,
+  visible,
+  type LayerState,
+} from './cutaway'
 import { restore } from './save'
 import { animate, landscape, sites } from './scene'
 const $ = (id: string) => document.getElementById(id)!
@@ -68,6 +77,75 @@ let finished = -1,
   oy = 0,
   dirty = true,
   lastFrame = -1
+const zoomButtons = document.querySelector('aside')!
+const layers: LayerState = { solo: 0, hidden: new Set(), angle: 23 }
+let hits: ReturnType<typeof renderCut> = []
+function layerUI() {
+  main.classList.toggle('inside', cut)
+  canvas.classList.toggle('inside', cut)
+  const parent = cut && innerWidth < 850 ? $('layers') : main
+  if (zoomButtons.parentElement !== parent) parent.append(zoomButtons)
+  $('layers').hidden = !cut
+  $('details').hidden = !cut || !layers.solo
+  $('all').textContent = layers.solo
+    ? 'Назад'
+    : layers.hidden.size
+      ? 'Все этажи'
+      : 'Снять верх'
+  if (!cut || !layers.solo) return
+  const floor = level(w, layers.solo)
+  $('details').innerHTML =
+    '<div>' +
+    btn('prev', '−') +
+    '<b>' +
+    layers.solo +
+    ' этаж · ' +
+    floor.title +
+    (w.job && floorOf(w.job.site) === layers.solo
+      ? ' · ' + Math.ceil(w.job.left / 1000 / speed) + ' с'
+      : '') +
+    '</b>' +
+    btn('next', '+') +
+    '</div><div>' +
+    floor.sectors
+      .map((room, i) => btn('room' + i, i + 1 + ' · ' + room.title))
+      .join('') +
+    '</div>'
+}
+function inspect(n: number) {
+  layers.solo = n
+  close()
+  resetCamera()
+}
+function manage() {
+  open(
+    'manage',
+    'Видимость этажей',
+    '<small>Выберите этаж для осмотра или скройте его кнопкой с глазом.</small>' +
+      [7, 6, 5, 4, 3, 2, 1]
+        .map((n) => {
+          const hidden = layers.hidden.has(n)
+          return (
+            '<div class="layerRow">' +
+            btn('floor' + n, n + ' · ' + level(w, n).title) +
+            '<button data-action="eye' +
+            n +
+            '" aria-label="' +
+            (hidden ? 'Показать' : 'Скрыть') +
+            ' этаж ' +
+            n +
+            '" aria-pressed="' +
+            !hidden +
+            '"><i data-lucide="' +
+            (hidden ? 'eye-off' : 'eye') +
+            '"></i></button></div>'
+          )
+        })
+        .join('') +
+      btn('apply', 'Готово', 'primary'),
+  )
+  icons()
+}
 function save() {
   if (canSave)
     try {
@@ -126,6 +204,7 @@ const icons = () =>
       Zap,
       Wheat,
       Heart,
+      Rotate3d,
       Hammer,
     },
   })
@@ -134,10 +213,30 @@ function camera() {
   scale = Math.min(innerHeight / (wide ? 680 : 895), innerWidth / 420) * zoom
   ox = innerWidth / 2 - cx * scale
   oy = innerHeight * (wide ? 0.59 : 0.61) - cy * scale
+  if (cut) {
+    const top =
+      $('layers').getBoundingClientRect().bottom ||
+      (innerWidth >= 850 ? 76 : 135)
+    const bottom =
+      innerHeight -
+      (innerHeight <= 650 ? 130 : 163) -
+      (layers.solo ? 104 : $('notice').hidden ? 0 : 52)
+    scale =
+      Math.max(
+        0.2,
+        Math.min(
+          (innerWidth - 24) / (layers.solo ? 365 : 425),
+          (bottom - top) / (layers.solo ? 255 : 640),
+        ),
+      ) * zoom
+    ox = innerWidth / 2 + (layers.solo ? 0 : 12) - cx * scale
+    oy = (top + bottom) / 2 - cy * scale
+  }
   dirty = true
   pins()
 }
 function resize() {
+  layerUI()
   const d = Math.min(devicePixelRatio, 2)
   canvas.width = innerWidth * d
   canvas.height = innerHeight * d
@@ -151,7 +250,7 @@ function resize() {
 }
 function paint() {
   ctx.setTransform(2, 0, 0, 2, cache.width / 2, 1700)
-  landscape(ctx, w, cut)
+  if (!cut) landscape(ctx, w)
   dirty = true
 }
 function draw(time: number) {
@@ -167,8 +266,13 @@ function draw(time: number) {
   c.setTransform(1, 0, 0, 1, 0, 0)
   c.clearRect(0, 0, canvas.width, canvas.height)
   c.setTransform(d * scale, 0, 0, d * scale, d * ox, d * oy)
+  const t = quiet ? 1 : w.paused ? frozen : time / 1000
+  if (cut) {
+    hits = renderCut(c, w, layers, t)
+    return
+  }
   c.drawImage(cache, -cache.width / 4, -850, cache.width / 2, 1500)
-  animate(c, w, quiet ? 1 : w.paused ? frozen : time / 1000, cut)
+  animate(c, w, t)
 }
 let frozen = 0
 function pins() {
@@ -207,6 +311,7 @@ function pins() {
   icons()
 }
 function update() {
+  layerUI()
   const s = stats(w)
   $('date').textContent = date(w.day)
   $('stats').innerHTML = [
@@ -255,6 +360,9 @@ function update() {
             : w.slots.length || innerHeight < 700 || zoom !== 1 || cx || cy
               ? 'projects'
               : ''
+  const wasHidden = $('notice').hidden
+  $('notice').hidden = cut && (layers.solo > 0 || action === 'sections')
+  if (cut && wasHidden !== $('notice').hidden) camera()
   $('notice').innerHTML = action
     ? btn(
         action,
@@ -315,6 +423,15 @@ function open(name: string, title: string, content: string) {
   panel.scrollTop = 0
 }
 function focus(i: number) {
+  if (i >= 9 && cut) {
+    cut = false
+    layerUI()
+    paint()
+  }
+  if (cut) {
+    inspect(floorOf(i))
+    return
+  }
   selected = i
   zoom = i >= 9 ? 1.9 : 1.55
   cx = sites[i][0]
@@ -424,10 +541,67 @@ function action(a: string) {
   const s = stats(w),
     j = w.job,
     id = pending(w)
+  if (a.startsWith('floor')) return inspect(+a.slice(5))
+  if (a.startsWith('eye')) {
+    const n = +a.slice(3)
+    layers.solo = 0
+    if (layers.hidden.has(n)) layers.hidden.delete(n)
+    else if (layers.hidden.size < 6) layers.hidden.add(n)
+    else {
+      $('body').querySelector('small')!.textContent =
+        'Оставьте видимым хотя бы один этаж.'
+      return
+    }
+    const scroll = panel.scrollTop
+    resetCamera()
+    layerUI()
+    manage()
+    panel.scrollTop = scroll
+    return
+  }
+  if (a.startsWith('room')) {
+    const room = level(w, layers.solo).sectors[+a.slice(4)]
+    site(room.site)
+    if (view === 'site') {
+      const heading = $('body').querySelector('h2')!
+      if (heading.textContent !== room.title)
+        heading.textContent = room.title + ' · ' + heading.textContent
+      const text = document.createElement('small')
+      text.textContent =
+        'Этаж ' +
+        layers.solo +
+        ' · Сектор ' +
+        (+a.slice(4) + 1) +
+        ' · Проекты относятся ко всей секции'
+      heading.after(text)
+    }
+    return
+  }
+  if (a === 'prev' || a === 'next')
+    return inspect(((layers.solo + (a === 'next' ? 0 : 5)) % 7) + 1)
+  if (a === 'apply') {
+    inspect(0)
+    return
+  }
+  if (a === 'manage') return manage()
+  if (a === 'all') {
+    if (!layers.solo) {
+      if (!layers.hidden.size) layers.hidden.add(7)
+      else layers.hidden.clear()
+    }
+    inspect(0)
+    return
+  }
+  if (a === 'turn') {
+    layers.angle = -layers.angle
+    dirty = true
+    return
+  }
   if (a.startsWith('chain')) return historyList(+a.slice(5))
   if (a.startsWith('goto')) {
     const i = +a.slice(4)
-    cut = i < 6
+    cut = i < 9
+    layerUI()
     paint()
     focus(i)
     close()
@@ -457,8 +631,9 @@ function action(a: string) {
     sync(w, Date.now(), speed)
     build(w, selected, +a.slice(5))
     save()
-    resetCamera()
+    if (cut) layers.solo = floorOf(selected)
     close()
+    resetCamera()
     paint()
     return
   }
@@ -583,6 +758,8 @@ function action(a: string) {
 }
 function replace(next: typeof w) {
   finished = -1
+  layers.solo = 0
+  layers.hidden.clear()
   w = next
   canSave = true
   summary = ''
@@ -635,6 +812,8 @@ main.onclick = (e) => {
   if (id === 'cut' || id === 'valley') {
     finished = -1
     cut = id === 'cut'
+    layers.solo = 0
+    layerUI()
     resetCamera()
     paint()
     close()
@@ -673,6 +852,13 @@ function magnify(z: number, x: number, y: number) {
   zoom = Math.min(3, Math.max(1, z))
   if (zoom === 1) {
     resetCamera()
+    update()
+    return
+  }
+  if (cut) {
+    cx += ((x - ox) / scale - cx) * (1 - prior / zoom)
+    cy += ((y - oy) / scale - cy) * (1 - prior / zoom)
+    clamp()
     update()
     return
   }
@@ -723,6 +909,27 @@ canvas.onpointerup = (e) => {
   if (!panel.hidden) return close()
   const x = (e.clientX - ox) / scale,
     y = (e.clientY - oy) / scale
+  if (cut) {
+    const hit = pick(hits, x, y)
+    if (layers.solo) {
+      if (hit) action('room' + hit.sector)
+    } else {
+      const n =
+        hit?.floor ??
+        visible(layers).find(
+          (n) =>
+            Math.abs(
+              y -
+                (4 - n) * 82 -
+                Math.tan((layers.angle * Math.PI) / 180) *
+                  0.265 *
+                  (x < -170 ? 0 : x),
+            ) < 41 && Math.abs(x) < 226,
+        )
+      if (n) inspect(n)
+    }
+    return
+  }
   const i = sites.findIndex(
     ([a, b, l], i) =>
       Math.abs(x - a) <= l / 2 + 3 && Math.abs(y - b) < (i < 9 ? 21 : 34),
