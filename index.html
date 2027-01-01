@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#122637" />
+    <title>Ковчег · Живая аркология</title>
+  </head>
+  <body>
+    <canvas aria-label="Долина Ковчега"></canvas>
+    <main>
+      <header>
+        <div class="brand">
+          <i data-lucide="mountain-snow"></i>
+          <div>
+            <b>Ковчег</b>
+            <div id="date"></div>
+          </div>
+        </div>
+        <button id="hide" aria-label="Скрыть интерфейс">
+          <i data-lucide="eye-off"></i>
+        </button>
+        <button id="settings" aria-label="Настройки">
+          <i data-lucide="settings"></i>
+        </button>
+      </header>
+      <div id="stats"></div>
+      <div id="pins"></div>
+      <aside>
+        <button id="plus" aria-label="Приблизить">+</button
+        ><button id="minus" aria-label="Отдалить">−</button
+        ><button id="home" aria-label="Весь город">
+          <i data-lucide="scan"></i>
+        </button>
+      </aside>
+      <div id="notice"></div>
+      <footer>
+        <div id="time">
+          <button id="pause" aria-label="Пауза">
+            <i data-lucide="pause"></i>
+          </button>
+          <button id="normal">1×</button
+          ><button id="fast" aria-label="Ускорить в 1200 раз">
+            <i data-lucide="fast-forward"></i><span>1200×</span>
+          </button>
+          <button id="skip" aria-label="Пропустить 30 дней">
+            <i data-lucide="calendar-plus"></i>30 дней
+          </button>
+        </div>
+        <nav>
+          <button id="valley"><i data-lucide="trees"></i>Долина</button
+          ><button id="cut"><i data-lucide="layers"></i>Разрез</button
+          ><button id="log"><i data-lucide="book-open"></i>Хроника</button>
+        </nav>
+      </footer>
+      <section hidden>
+        <button id="close" aria-label="Свернуть">
+          <i data-lucide="x"></i>
+        </button>
+        <div id="body"></div>
+      </section>
+    </main>
+    <button hidden id="show" aria-label="Показать интерфейс">
+      <i data-lucide="eye"></i>
+    </button>
+    <input type="file" hidden accept=".json" id="file" />
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
