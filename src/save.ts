@@ -5,6 +5,13 @@ const int = z.int().nonnegative()
 const kind = int.max(5)
 const schema = z.strictObject({
   version: z.literal(1),
+  cash: int.max(Number.MAX_SAFE_INTEGER).default(320),
+  spent: int.default(0),
+  farms: z
+    .array(int.max(2))
+    .max(3)
+    .refine((a) => new Set(a).size === a.length)
+    .default([]),
   stamp: int,
   paused: z.boolean(),
   seed: int.max(0xffffffff),
@@ -39,6 +46,7 @@ const schema = z.strictObject({
     .strictObject({
       id: int.max(55),
       kind: int.max(11),
+      paid: int.optional(),
       duration: int.positive(),
       left: int.positive(),
       root: int,
@@ -52,7 +60,7 @@ const schema = z.strictObject({
   upgrades: z.array(kind).max(6),
   job: z
     .strictObject({
-      site: int.max(8),
+      site: int.max(11),
       kind,
       left: int.positive().max(rules.build),
       root: int,
@@ -110,6 +118,7 @@ export function restore(raw: string): World {
       {
         ...w,
         works: null,
+        cash: w.cash + (j.paid ?? 180),
         materials: w.materials + j.cost,
         science: w.science + j.science,
       },
@@ -118,6 +127,7 @@ export function restore(raw: string): World {
     )
     if (
       p.why ||
+      (j.paid !== undefined && (j.paid !== p.price || j.paid > w.spent)) ||
       j.left > j.duration ||
       j.duration !== p.duration ||
       j.cost !== p.cost ||
@@ -154,7 +164,11 @@ export function restore(raw: string): World {
     (w.flood && w.land[0] < 0) ||
     (w.job &&
       (!w.log[w.job.root] ||
-        reason({ ...w, job: null }, w.job.site, w.job.kind)))
+        reason(
+          { ...w, job: null, cash: w.cash + rules.farmPrice },
+          w.job.site,
+          w.job.kind,
+        )))
   )
     throw Error('Повреждён мир')
   return w

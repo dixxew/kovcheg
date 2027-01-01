@@ -19,6 +19,9 @@ export const rules = {
   absence: 7 * 86400000,
   build: 48000,
   fast: 20,
+  farmPrice: 120,
+  rushPrice: 60,
+  sciencePrice: 80,
   ...balance,
   stock: 300,
   forest: 270,
@@ -101,6 +104,9 @@ export function fresh(now = Date.now()) {
     part: 0,
     people: rules.people,
     stock: rules.stock,
+    cash: 320,
+    spent: 0,
+    farms: [] as number[],
     practice: Array<number>(56).fill(0),
     history: [] as number[][],
     sectors: original(),
@@ -156,6 +162,14 @@ function note(w: World, text: string, site: number, root = w.log.length) {
 }
 export function reason(w: World, site: number, kind: number) {
   if (w.job || w.works) return 'Бригада занята до окончания текущей стройки.'
+  if (site >= 9) {
+    if (!Number.isInteger(site) || site > 11 || kind !== 1)
+      return 'Нет площадки.'
+    if (w.farms.includes(site - 9)) return 'Ферма уже работает.'
+    return w.cash < rules.farmPrice
+      ? 'Не хватает монет · ' + (rules.farmPrice - w.cash)
+      : ''
+  }
   if (site < 6 && w.upgrades.includes(site))
     return 'Секция уже модернизирована.'
   if (!w.slots.length && (site !== 6 || kind > 2))
@@ -166,11 +180,30 @@ export function reason(w: World, site: number, kind: number) {
     return 'Проект здесь недоступен.'
   return ''
 }
+export function budget(w: World) {
+  const taxes = Math.floor((w.people * 36) / 5000),
+    upkeep = 12
+  return { taxes, upkeep, income: taxes - upkeep }
+}
+function charge(w: World, amount: number) {
+  w.cash -= amount
+  w.spent += amount
+}
+export function buyScience(w: World) {
+  if (w.cash < rules.sciencePrice || w.science > 470) return false
+  charge(w, rules.sciencePrice)
+  w.science = round(w.science + 30)
+  return true
+}
 export function build(w: World, site: number, kind: number) {
   if (reason(w, site, kind)) return
+  if (site >= 9) charge(w, rules.farmPrice)
   const root = note(
     w,
-    (site < 6 ? 'Модернизация · ' : 'Начата стройка · ') + projects[kind][0],
+    site >= 9
+      ? 'Ферма · ' + places[site - 9]
+      : (site < 6 ? 'Модернизация · ' : 'Начата стройка · ') +
+          projects[kind][0],
     site,
   )
   w.job = { kind, site, left: rules.build, root }
@@ -221,7 +254,7 @@ export function setMode(w: World, id: number, mode: number) {
 }
 export function commission(w: World, id: number, kind: number) {
   if (!w.sectors[id] || names[kind] === undefined) return
-  const { why, cost, science, duration, upgrade } = project(w, id, kind)
+  const { why, cost, science, duration, upgrade, price } = project(w, id, kind)
   if (why) return
   const root = sectorNote(
     w,
@@ -230,11 +263,23 @@ export function commission(w: World, id: number, kind: number) {
   )
   w.materials = round(w.materials - cost)
   w.science = round(w.science - science)
-  w.works = { id, kind, left: duration, duration, cost, science, root }
+  charge(w, price)
+  w.works = {
+    id,
+    kind,
+    left: duration,
+    duration,
+    cost,
+    science,
+    root,
+    paid: price,
+  }
 }
 export function cancelWorks(w: World) {
   const j = w.works
   if (!j) return
+  w.cash += j.paid ?? 0
+  w.spent -= j.paid ?? 0
   w.materials = round(w.materials + j.cost)
   w.science = round(w.science + j.science)
   sectorNote(w, j.id, 'Проект отменён. Материалы вернулись на склад.', j.root)
@@ -403,6 +448,7 @@ export function sample(w: World, s = system(w)) {
 }
 function nextDay(w: World) {
   w.day++
+  w.cash += budget(w).income
   const s = system(w)
   w.stock = round(w.stock + s.dailyFood)
   w.materials = round(
@@ -535,6 +581,34 @@ function nextDay(w: World) {
       firstTerrace,
     )
 }
+function finishJob(w: World, j: Job) {
+  if (j.site >= 9) w.farms.push(j.site - 9)
+  else if (j.site < 6) w.upgrades.push(j.kind)
+  else {
+    const before = workforce(w).assigned
+    w.slots.push(j.kind)
+    if (j.kind === 1) w.sectors[terraceIds[j.site - 6]].kind = 1
+    redistribute(w, before)
+  }
+  if (j.kind === 2) w.housingRoot = j.root
+  w.job = null
+  note(
+    w,
+    j.site >= 9
+      ? places[j.site - 9] + ' · Ферма открыта. +4 еды в день.'
+      : projects[j.kind][0] + ' · Работы завершены. ' + projects[j.kind][2],
+    j.site,
+    j.root,
+  )
+  landUse(w, j.root)
+}
+export function rush(w: World) {
+  if (w.cash < rules.rushPrice || (!w.job && !w.works)) return false
+  charge(w, rules.rushPrice)
+  if (w.job) finishJob(w, w.job)
+  else if (w.works) finishWorks(w, w.works)
+  return true
+}
 export function advance(w: World, ms: number) {
   while (ms > 0) {
     const dt = Math.min(
@@ -551,24 +625,7 @@ export function advance(w: World, ms: number) {
     if (w.job) {
       const j = w.job
       j.left -= dt
-      if (!j.left) {
-        if (j.site < 6) w.upgrades.push(j.kind)
-        else {
-          const before = workforce(w).assigned
-          w.slots.push(j.kind)
-          if (j.kind === 1) w.sectors[terraceIds[j.site - 6]].kind = 1
-          redistribute(w, before)
-        }
-        if (j.kind === 2) w.housingRoot = j.root
-        w.job = null
-        note(
-          w,
-          projects[j.kind][0] + ' · Работы завершены. ' + projects[j.kind][2],
-          j.site,
-          j.root,
-        )
-        landUse(w, j.root)
-      }
+      if (!j.left) finishJob(w, j)
     }
     if (w.part === rules.day) {
       w.part = 0
