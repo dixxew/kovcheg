@@ -80,10 +80,18 @@ export function restore(raw: string): World {
       throw Error('Неполные данные секторов')
   }
   const w = schema.parse(rawData)
+  // Previous saves represented all completed terraces only in slots.
+  w.slots.forEach((kind, i) => {
+    const farm = w.sectors[terraceIds[i]]
+    if (kind === 1 && farm.kind === -1 && farm.level === 1 && farm.mode === 1)
+      farm.kind = 1
+  })
   if (
     w.sectors.some((s, id) =>
       terraceIds.includes(id)
-        ? s.kind !== -1 || s.level !== 1 || s.mode !== 1
+        ? w.slots[terraceIds.indexOf(id)] === 1
+          ? s.kind !== 1
+          : s.kind !== -1 || s.level !== 1 || s.mode !== 1
         : s.kind < 0,
     )
   )

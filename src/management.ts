@@ -1,4 +1,5 @@
 import './management.css'
+import { badge, icon } from './hud'
 import {
   cancelWorks,
   commission,
@@ -48,8 +49,8 @@ const descriptions = [
   'Исследования нужны для третьего уровня секторов. Отдача зависит от школ и электричества.',
   'Вмещает стройматериалы. Излишки сохраняются, но до освобождения места выпуск останавливается.',
 ]
-function summary(sector: Sector) {
-  const v = output(sector)
+function summary(sector: Sector, id: number) {
+  const v = output(sector, id)
   const benefits = [
     format(v.happiness) + ' п. комфорта',
     format(v.food) + ' т еды/день',
@@ -99,6 +100,7 @@ function forecast(w: World, id: number, kind: number) {
     [next.power - next.load - current.power + current.load, 'МВт резерва'],
     [next.water - next.thirst - current.water + current.thirst, 'м³ воды/день'],
     [next.happy - current.happy, 'п. благополучия'],
+    [next.staff.required - current.staff.required, 'рабочих мест'],
     [next.production - current.production, 'мат./день'],
     [next.research - current.research, 'иссл./день'],
     [next.imports - current.imports, 'т ввоза/день'],
@@ -119,13 +121,16 @@ function forecast(w: World, id: number, kind: number) {
     p.duration / 1000 +
     ' с'
   return (
-    '<details class="estimate"><summary>' +
+    '<details class="estimate"' +
+    (p.upgrade ? ' open' : '') +
+    '><summary>' +
+    badge(kind) +
     (p.upgrade ? 'Повысить до ' + p.target.level + ' уровня' : names[kind]) +
     hint(price) +
     '</summary>' +
     (p.upgrade ? '' : hint(descriptions[kind])) +
     '<p>' +
-    summary(p.target) +
+    summary(p.target, id) +
     (impact.length ? ' · ' + impact.join(' · ') : '') +
     '</p>' +
     (p.why
@@ -142,7 +147,7 @@ export function sectorHTML(w: World, id: number): string {
   const s = w.sectors[id]
   if (!s) return ''
   const terrace = terraceIds.indexOf(id)
-  if (terrace >= 0) {
+  if (terrace >= 0 && s.kind !== 1) {
     const k = w.slots[terrace]
     const site = 6 + Math.min(terrace, w.slots.length)
     return wrap(
@@ -164,13 +169,29 @@ export function sectorHTML(w: World, id: number): string {
         ),
     )
   }
-  const v = output(s)
+  const v = output(s, id)
+  const staff = system(w).staff
   let body =
-    hint(sectorLabel(id) + ' · Уровень ' + s.level + ' из 3') +
+    '<div class="level">' +
+    badge(s.kind) +
+    '<span>' +
+    sectorLabel(id) +
+    '<strong>Уровень ' +
+    s.level +
+    ' / 3</strong></span>' +
+    [1, 2, 3]
+      .map((n) => '<i class="' + (n <= s.level ? 'achieved' : '') + '"></i>')
+      .join('') +
+    '</div>' +
+    meter(
+      icon('users-round') + ' На смене',
+      staff.assigned[id] + ' / ' + staff.jobs[id] + ' чел.',
+      staff.assigned[id] < staff.jobs[id],
+    ) +
     '<p>' +
     descriptions[s.kind] +
     '</p>' +
-    meter('Отдача', summary(s)) +
+    meter('Отдача', summary(s, id)) +
     meter(
       'Потребление',
       format(v.load) +
@@ -193,6 +214,12 @@ export function sectorHTML(w: World, id: number): string {
     resources(w) +
     jobHTML(w, id)
   if (s.level < 3) body += forecast(w, id, s.kind)
+  if (terrace >= 0)
+    return wrap(
+      body +
+        button('back' + (6 + terrace), 'Отзыв жителя') +
+        button('produce1', 'Все фермы'),
+    )
   body +=
     '<details><summary>Перепланировка</summary>' +
     hint(
@@ -203,6 +230,7 @@ export function sectorHTML(w: World, id: number): string {
   const site = floorSite(Math.floor(id / 8) + 1)
   return wrap(
     body +
+      button('produce' + s.kind, icon('factory') + 'Все объекты службы') +
       (site < 6 ? button('back' + site, 'Проект всего этажа →') : '') +
       button('econ-summary', 'Баланс города →'),
   )

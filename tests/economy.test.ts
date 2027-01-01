@@ -151,3 +151,46 @@ test('При загрузке нельзя подменить цену, уров
     assert.throws(() => restore(JSON.stringify(fake)))
   }
 })
+
+test('Ферма на террасе сохраняет уровни, режим и единственный урожай', () => {
+  const w = fresh(0)
+  build(w, 6, 1)
+  advance(w, rules.build)
+  assert.equal(system(w).food, 42)
+  assert.equal(w.sectors[48].kind, 1)
+  const legacy = structuredClone(w)
+  legacy.sectors[48].kind = -1
+  assert.deepEqual(restore(JSON.stringify(legacy)), w)
+  commission(w, 48, 4)
+  assert.equal(w.works, null)
+  commission(w, 48, 1)
+  assert.deepEqual(restore(JSON.stringify(w)), w)
+  advance(w, 24000)
+  assert.equal(system(w).food, 48)
+  setMode(w, 48, 2)
+  assert.equal(system(w).food, 57)
+  assert.equal(stats(w).fields, 0)
+  w.science = 40
+  commission(w, 48, 1)
+  advance(w, 36000)
+  assert.equal(system(w).food, 66)
+  assert.equal(w.sectors[48].level, 3)
+  assert.deepEqual(restore(JSON.stringify(w)), w)
+})
+
+test('Работников хватает на обычный режим, нехватка снижает выпуск', () => {
+  const w = fresh()
+  const initial = system(w)
+  assert.equal(initial.staff.available, 2500)
+  assert.deepEqual(initial.staff.assigned, initial.staff.jobs)
+  for (const s of w.sectors) if (s.kind >= 0) s.mode = 2
+  const { staff, production, research } = system(w)
+  assert.ok(staff.required > staff.available)
+  assert.equal(
+    staff.assigned.reduce((a, b) => a + b, 0),
+    staff.available,
+  )
+  assert.ok(staff.assigned.every((v, i) => v <= staff.jobs[i]))
+  assert.ok(production < 1 + (initial.production - 1) * 1.5)
+  assert.ok(research < initial.research * 1.5)
+})

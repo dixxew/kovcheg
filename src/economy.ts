@@ -79,8 +79,35 @@ const watts = [0.6, 2, 0.5, 0.1, 1, 0.8, 1, 0.8, 0.8, 1.3, 1.4, 0.3]
 const waterUse = [10, 60, 0, 0, 5, 0, 10, 5, 10, 0, 10, 0]
 export const constructionCost = [18, 32, 36, 45, 24, 25, 32, 28, 20, 36, 38, 16]
 export const round = (n: number) => Math.round(n * 10) / 10
-export function output(s: Sector) {
+// Jobs are staffed proportionally across the seven floors when labour is scarce.
+const positions = [21, 52, 10, 37, 64, 46, 74, 45, 38, 34, 41, 20]
+export function workforce(w: World) {
+  const jobs = w.sectors.map((sector, i) => {
+    const slot = terraceIds.indexOf(i)
+    const k = slot < 0 ? sector.kind : (w.slots[slot] ?? -1)
+    if (k < 0) return 0
+    return Math.round(
+      positions[k] *
+        [0.7, 1, 1.35][sector.mode] *
+        (1 + 0.25 * (sector.level - 1)) *
+        (slot >= 0 && k === 1 ? 2 : 1),
+    )
+  })
+  const available = Math.floor(w.people / 2)
+  const required = jobs.reduce((a, b) => a + b, 0)
+  const employed = Math.min(available, required)
+  const staffing = required ? employed / required : 1
+  let total = 0
+  const assigned = jobs.map((n) => {
+    const start = Math.round(total * staffing)
+    total += n
+    return Math.round(total * staffing) - start
+  })
+  return { available, required, employed, staffing, assigned, jobs }
+}
+export function output(s: Sector, id = -1) {
   const { kind: k, level, mode } = s
+  const farm = k === 1 && terraceIds.includes(id)
   const factor = (level + 1) / 2
   const effect = factor * [0.75, 1, 1.5][mode]
   const each = (kind: number, amount: number) =>
@@ -88,9 +115,12 @@ export function output(s: Sector) {
   return {
     capacity: k === 2 ? 300 * factor : 0,
     power: each(3, balance.power / 6),
-    load: k < 0 ? 0 : watts[k] * [0.5, 1, 2][mode] * (1 + (level - 1) * 0.25),
-    food: each(1, balance.food / 5),
-    thirst: k < 0 ? 0 : waterUse[k] * effect,
+    load:
+      k < 0
+        ? 0
+        : (farm ? 9 : watts[k]) * [0.5, 1, 2][mode] * (1 + (level - 1) * 0.25),
+    food: each(1, farm ? 12 : balance.food / 5),
+    thirst: k < 0 ? 0 : (farm ? 100 : waterUse[k]) * effect,
     water: each(9, 400),
     materials: each(4, 1),
     storage: each(11, 60),
@@ -105,8 +135,8 @@ export function output(s: Sector) {
 function sum(sectors: Sector[]) {
   const totals = output({ kind: -1, level: 1, mode: 1 })
   const keys = Object.keys(totals) as (keyof typeof totals)[]
-  for (const sector of sectors) {
-    const data = output(sector)
+  for (const [id, sector] of sectors.entries()) {
+    const data = output(sector, id)
     for (const key of keys) totals[key] += data[key]
   }
   return totals
@@ -114,6 +144,7 @@ function sum(sectors: Sector[]) {
 const start = sum(original())
 export function system(w: World) {
   const net = sum(w.sectors)
+  const staff = workforce(w)
   // Programmes are city infrastructure and remain after their founding room moves.
   if (w.flags.includes('heat')) net.load -= 5
   if (w.flags.includes('mist')) net.water += 120
@@ -129,7 +160,8 @@ export function system(w: World) {
   if (w.flags.includes('care')) net.health += 1800
   if (w.flags.includes('canopy')) net.happiness += 6
   const count = (i: number) =>
-    w.slots.filter((k) => k === i).length + Number(w.upgrades.includes(i))
+    (i === 1 ? 0 : w.slots.filter((k) => k === i).length) +
+    Number(w.upgrades.includes(i))
   const [arrivals, lighting, engineers] = w.policies
   const extra = (w.people - balance.people) / 100
   const capacity =
@@ -166,12 +198,14 @@ export function system(w: World) {
   const production = round(
     1 +
       (net.materials + 2 * count(4)) *
+        staff.staffing *
         (1.5 - 0.5 * engineers) *
         (power >= load ? 1 : 0.5),
   )
   const research = round(
     (w.flags.includes('canopy') ? 2 : 0) +
       net.research *
+        staff.staffing *
         (0.5 + 0.5 * engineers) *
         (0.5 + education / 200) *
         (power >= load ? 1 : 0.5),
@@ -223,6 +257,7 @@ export function system(w: World) {
       ? Math.max(0, Math.min(limit - w.people, rate, headroom))
       : 0
   return {
+    staff,
     capacity,
     power,
     load,
@@ -258,20 +293,21 @@ export function project(w: World, id: number, kind: number) {
   const duration = upgrade ? (level === 2 ? 24000 : 36000) : 42000
   const target = { kind, level, mode: upgrade ? s.mode : 1 }
   const capacityLoss = output(s).capacity - output(target).capacity
-  const why = terraceIds.includes(id)
-    ? 'Откройте проект террасы.'
-    : w.job || w.works
-      ? 'Строительная бригада занята.'
-      : level > 3
-        ? 'Достигнут максимальный уровень.'
-        : capacityLoss > 0 && system(w).capacity - capacityLoss < w.people
-          ? 'Сначала добавьте жильё для переселения.'
-          : cost > w.materials
-            ? 'Недостаёт материалов · ' + round(cost - w.materials) + ' ед.'
-            : science > w.science
-              ? 'Недостаёт исследований · ' +
-                round(science - w.science) +
-                ' ед.'
-              : ''
+  const why =
+    terraceIds.includes(id) && !(s.kind === 1 && upgrade)
+      ? 'Откройте проект террасы.'
+      : w.job || w.works
+        ? 'Строительная бригада занята.'
+        : level > 3
+          ? 'Достигнут максимальный уровень.'
+          : capacityLoss > 0 && system(w).capacity - capacityLoss < w.people
+            ? 'Сначала добавьте жильё для переселения.'
+            : cost > w.materials
+              ? 'Недостаёт материалов · ' + round(cost - w.materials) + ' ед.'
+              : science > w.science
+                ? 'Недостаёт исследований · ' +
+                  round(science - w.science) +
+                  ' ед.'
+                : ''
   return { cost, science, duration, target, why, upgrade }
 }

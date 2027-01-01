@@ -35,6 +35,7 @@
             <div id="date"></div>
           </div>
         </div>
+        <button id="residents" data-action="economy"></button>
         <button id="hide" aria-label="Скрыть интерфейс">
           <i data-lucide="eye-off"></i>
         </button>
@@ -43,10 +44,13 @@
         </button>
       </header>
       <div id="stats"></div>
+      <div id="alerts"></div>
       <div id="layers" hidden></div>
       <div id="pins"></div>
       <div id="tools">
-        <button id="manage"><i data-lucide="layers"></i>Этажи</button>
+        <button id="cut"><i data-lucide="layers"></i>Разрез</button>
+        <button id="valley"><i data-lucide="trees"></i>Долина</button>
+        <button id="manage"><i data-lucide="building-2"></i>Этажи</button>
         <button id="tags" hidden aria-label="Подписи объектов">
           <i data-lucide="tags"></i>
         </button>
@@ -65,7 +69,15 @@
       </div>
       <div id="dock">
         <div id="details" hidden></div>
-        <div id="notice"></div>
+        <div id="actions">
+          <button id="camera" aria-label="Виды и камера">
+            <i data-lucide="orbit"></i>
+          </button>
+          <div id="notice"></div>
+          <button id="staff" aria-label="Занятость">
+            <i data-lucide="briefcase-business"></i>
+          </button>
+        </div>
         <footer>
           <div id="time">
             <button id="pause" aria-label="Пауза">
@@ -81,8 +93,8 @@
           </div>
           <nav>
             <button id="city"><i data-lucide="building-2"></i>Город</button>
-            <button id="cut"><i data-lucide="layers"></i>Разрез</button>
-            <button id="valley"><i data-lucide="trees"></i>Долина</button>
+            <button id="production"><i data-lucide="sprout"></i>Выпуск</button>
+            <button id="storage"><i data-lucide="warehouse"></i>Склад</button>
             <button id="economy">
               <i data-lucide="sliders-horizontal"></i>Службы
             </button>

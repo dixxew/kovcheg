@@ -203,8 +203,7 @@ export function setMode(w: World, id: number, mode: number) {
   landUse(w, root)
 }
 export function commission(w: World, id: number, kind: number) {
-  if (!w.sectors[id] || terraceIds.includes(id) || names[kind] === undefined)
-    return
+  if (!w.sectors[id] || names[kind] === undefined) return
   const { why, cost, science, duration, upgrade } = project(w, id, kind)
   if (why) return
   const root = sectorNote(
@@ -511,7 +510,10 @@ export function advance(w: World, ms: number) {
       j.left -= dt
       if (!j.left) {
         if (j.site < 6) w.upgrades.push(j.kind)
-        else w.slots.push(j.kind)
+        else {
+          w.slots.push(j.kind)
+          if (j.kind === 1) w.sectors[terraceIds[j.site - 6]].kind = 1
+        }
         if (j.kind === 2) w.housingRoot = j.root
         w.job = null
         note(
