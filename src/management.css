@@ -1,0 +1,94 @@
+.economy {
+  font-size: 14px;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+}
+.economy .metric,
+.economy .funds,
+.economy .shifts {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.economy .metric {
+  padding: 5px 0;
+}
+.economy .metric span,
+.economy .funds {
+  color: #c6d6de;
+}
+.economy .metric b {
+  text-align: right;
+}
+.economy .metric b:not(.deficit),
+.economy .funds b {
+  color: var(--mint);
+}
+.economy .funds {
+  font-size: 13px;
+  margin: 16px 0 8px;
+}
+.economy .deficit {
+  color: var(--gold);
+}
+.economy summary {
+  display: block;
+  cursor: pointer;
+  min-height: 44px;
+  padding: 12px 24px 12px 0;
+  position: relative;
+  font-weight: 700;
+  touch-action: manipulation;
+}
+.economy summary::-webkit-details-marker {
+  display: none;
+}
+.economy summary::after {
+  content: '+';
+  position: absolute;
+  right: 5px;
+  top: 10px;
+  font-size: 18px;
+  color: var(--mint);
+}
+.economy details[open] > summary::after {
+  content: '−';
+}
+.economy details {
+  border-top: 1px solid #e8f5ff24;
+  margin-top: 8px;
+}
+.economy details details {
+  margin: 2px 0;
+  padding-left: 9px;
+}
+.economy details p {
+  margin: 6px 0;
+}
+.economy summary small {
+  font-size: 12px;
+}
+.economy progress {
+  width: 100%;
+  accent-color: var(--mint);
+}
+.economy .shifts {
+  margin: 12px 0 7px;
+  gap: 3px;
+}
+.economy .shifts button:not(#close) {
+  flex: 1;
+  justify-content: center;
+  min-width: 0;
+  margin: 0;
+  padding: 4px 1px;
+  font-size: clamp(11px, 3.3vw, 13px);
+}
+.economy .shifts button[aria-pressed='true']:not(#close) {
+  background: var(--mint);
+  color: #142836;
+}
+.economy .advice {
+  color: var(--gold);
+}

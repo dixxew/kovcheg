@@ -4,7 +4,6 @@ import '@fontsource/manrope/latin-700.css'
 import './style.css'
 import {
   createIcons,
-  MountainSnow,
   EyeOff,
   Eye,
   Settings,
@@ -22,6 +21,14 @@ import {
   Heart,
   Rotate3d,
   Hammer,
+  Building2,
+  SlidersHorizontal,
+  Tags,
+  Droplets,
+  Minus,
+  Plus,
+  ChevronRight,
+  MessagesSquare,
 } from 'lucide'
 import {
   advance,
@@ -42,110 +49,69 @@ import {
   stats,
   sync,
 } from './world'
+
 import {
   floorOf,
-  level,
-  renderCut,
-  pick,
-  visible,
-  type LayerState,
+  floorNames,
+  floorForSector,
+  toggleFloor,
+  type Mode,
 } from './cutaway'
 import { restore } from './save'
-import { animate, landscape, sites } from './scene'
+import { createEngine } from './engine'
+import { system, kinds, names, terraceIds, floorSite } from './economy'
+import { adopt, researchHTML } from './research'
+import { manage, sectorHTML, economyHTML } from './management'
 const $ = (id: string) => document.getElementById(id)!
 const panel = document.querySelector('section')!,
   main = document.querySelector('main')!
-const canvas = document.querySelector('canvas')!,
-  c = canvas.getContext('2d')!
-const cache = document.createElement('canvas'),
-  ctx = cache.getContext('2d')!
+
+const canvas = document.querySelector('canvas')!
 const key = 'kovcheg.v1'
 let w = fresh(),
   speed = 1,
-  cut = false,
   quiet = matchMedia('(prefers-reduced-motion: reduce)').matches
 let finished = -1,
+  completedRoom = -1,
   summary = '',
   canSave = true,
   view = '',
-  selected = 0,
-  zoom = 1,
-  cx = 0,
-  cy = 0,
-  scale = 1,
-  ox = 0,
-  oy = 0,
-  dirty = true,
-  lastFrame = -1
-const zoomButtons = document.querySelector('aside')!
-const layers: LayerState = { solo: 0, hidden: new Set(), angle: 23 }
-let hits: ReturnType<typeof renderCut> = []
-function layerUI() {
-  main.classList.toggle('inside', cut)
-  canvas.classList.toggle('inside', cut)
-  const parent = cut && innerWidth < 850 ? $('layers') : main
-  if (zoomButtons.parentElement !== parent) parent.append(zoomButtons)
-  $('layers').hidden = !cut
-  $('details').hidden = !cut || !layers.solo
-  $('all').textContent = layers.solo
-    ? 'Назад'
-    : layers.hidden.size
-      ? 'Все этажи'
-      : 'Снять верх'
-  if (!cut || !layers.solo) return
-  const floor = level(w, layers.solo)
-  $('details').innerHTML =
-    '<div>' +
-    btn('prev', '−') +
-    '<b>' +
-    layers.solo +
-    ' этаж · ' +
-    floor.title +
-    (w.job && floorOf(w.job.site) === layers.solo
-      ? ' · ' + Math.ceil(w.job.left / 1000 / speed) + ' с'
-      : '') +
-    '</b>' +
-    btn('next', '+') +
-    '</div><div>' +
-    floor.sectors
-      .map((room, i) => btn('room' + i, i + 1 + ' · ' + room.title))
-      .join('') +
-    '</div>'
-}
-function inspect(n: number) {
-  layers.solo = n
-  close()
-  resetCamera()
-}
-function manage() {
-  open(
-    'manage',
-    'Видимость этажей',
-    '<small>Выберите этаж для осмотра или скройте его кнопкой с глазом.</small>' +
-      [7, 6, 5, 4, 3, 2, 1]
-        .map((n) => {
-          const hidden = layers.hidden.has(n)
-          return (
-            '<div class="layerRow">' +
-            btn('floor' + n, n + ' · ' + level(w, n).title) +
-            '<button data-action="eye' +
-            n +
-            '" aria-label="' +
-            (hidden ? 'Показать' : 'Скрыть') +
-            ' этаж ' +
-            n +
-            '" aria-pressed="' +
-            !hidden +
-            '"><i data-lucide="' +
-            (hidden ? 'eye-off' : 'eye') +
-            '"></i></button></div>'
-          )
-        })
-        .join('') +
-      btn('apply', 'Готово', 'primary'),
-  )
-  icons()
-}
+  selected = 0
+let mode: Mode = 'city',
+  floor = 0,
+  room = -1
+const hidden = new Set<number>()
+let labels = false
+const icons = () =>
+  createIcons({
+    icons: {
+      EyeOff,
+      Eye,
+      Settings,
+      Scan,
+      Pause,
+      FastForward,
+      CalendarPlus,
+      Trees,
+      Layers,
+      BookOpen,
+      X,
+      Users,
+      Zap,
+      Wheat,
+      Heart,
+      Rotate3d,
+      Hammer,
+      Building2,
+      SlidersHorizontal,
+      Tags,
+      Droplets,
+      Minus,
+      Plus,
+      ChevronRight,
+      MessagesSquare,
+    },
+  })
 function save() {
   if (canSave)
     try {
@@ -185,152 +151,213 @@ try {
     'Не удалось загрузить сохранение. Автосохранение отключено до импорта или сброса.',
   )
 }
-const icons = () =>
-  createIcons({
-    icons: {
-      MountainSnow,
-      EyeOff,
-      Eye,
-      Settings,
-      Scan,
-      Pause,
-      FastForward,
-      CalendarPlus,
-      Trees,
-      Layers,
-      BookOpen,
-      X,
-      Users,
-      Zap,
-      Wheat,
-      Heart,
-      Rotate3d,
-      Hammer,
-    },
-  })
-function camera() {
-  const wide = innerWidth >= 850
-  scale = Math.min(innerHeight / (wide ? 680 : 895), innerWidth / 420) * zoom
-  ox = innerWidth / 2 - cx * scale
-  oy = innerHeight * (wide ? 0.59 : 0.61) - cy * scale
-  if (cut) {
-    const top =
-      $('layers').getBoundingClientRect().bottom ||
-      (innerWidth >= 850 ? 76 : 135)
-    const bottom =
-      innerHeight -
-      (innerHeight <= 650 ? 130 : 163) -
-      (layers.solo ? 104 : $('notice').hidden ? 0 : 52)
-    scale =
-      Math.max(
-        0.2,
-        Math.min(
-          (innerWidth - 24) / (layers.solo ? 365 : 425),
-          (bottom - top) / (layers.solo ? 255 : 640),
-        ),
-      ) * zoom
-    ox = innerWidth / 2 + (layers.solo ? 0 : 12) - cx * scale
-    oy = (top + bottom) / 2 - cy * scale
-  }
-  dirty = true
-  pins()
-}
-function resize() {
-  layerUI()
-  const d = Math.min(devicePixelRatio, 2)
-  canvas.width = innerWidth * d
-  canvas.height = innerHeight * d
-  cache.width = Math.min(
-    6600,
-    Math.max(2600, Math.ceil((innerWidth / innerHeight) * 1900 + 1600)),
-  )
-  cache.height = 3000
-  camera()
-  paint()
-}
-function paint() {
-  ctx.setTransform(2, 0, 0, 2, cache.width / 2, 1700)
-  if (!cut) landscape(ctx, w)
-  dirty = true
-}
-function draw(time: number) {
-  requestAnimationFrame(draw)
-  if (
-    document.hidden ||
-    (!dirty && (quiet || w.paused || time - lastFrame < 40))
-  )
-    return
-  lastFrame = time
-  dirty = false
-  const d = canvas.width / innerWidth
-  c.setTransform(1, 0, 0, 1, 0, 0)
-  c.clearRect(0, 0, canvas.width, canvas.height)
-  c.setTransform(d * scale, 0, 0, d * scale, d * ox, d * oy)
-  const t = quiet ? 1 : w.paused ? frozen : time / 1000
-  if (cut) {
-    hits = renderCut(c, w, layers, t)
-    return
-  }
-  c.drawImage(cache, -cache.width / 4, -850, cache.width / 2, 1500)
-  animate(c, w, t)
-}
-let frozen = 0
-function pins() {
-  let html = ''
-  function pin(i: number, title: string, gold = false) {
-    const [x, y] = sites[i],
-      px = ox + x * scale,
-      py = oy + (y - 25) * scale
-    if (px < 0 || px > innerWidth || py < 0 || py > innerHeight - 130) return
-    html +=
-      '<button class="pin ' +
-      (gold ? 'gold' : '') +
-      '" data-site="' +
-      i +
-      '" style="left:' +
-      Math.max(100, Math.min(innerWidth - 100, px)) +
-      'px;top:' +
-      py +
-      'px">' +
-      (gold ? '<i data-lucide="hammer"></i>' : '') +
-      title +
-      '</button>'
-  }
-  if (
-    !cut &&
-    !w.job &&
-    !w.slots.length &&
-    zoom === 1 &&
-    cx === 0 &&
-    cy === 0 &&
-    innerHeight >= 700
-  )
-    pin(w.slots.length + 6, 'Свободная терраса', true)
 
-  $('pins').innerHTML = html
+const engine = canvas.getContext('webgl2', {
+  alpha: true,
+  antialias: true,
+  powerPreference: 'high-performance',
+})
+  ? createEngine(canvas, (hit) => {
+      if (main.hidden) return
+      if (!panel.hidden) return close()
+      if (hit.land !== undefined) return site(hit.land + 9)
+      if (hit.floor === undefined) return
+      if (mode === 'city' || mode === 'valley') return change('cut')
+      if (mode === 'cut') return inspect(hit.floor)
+      if (hit.sector !== undefined)
+        return showRoom((floor - 1) * 8 + hit.sector)
+      roomList()
+    })
+  : null
+function resize() {
+  engine?.resize()
+  layout()
+}
+function layout() {
+  if (main.hidden) return engine?.bounds(8, 8)
+  const mobile = innerWidth <= 980,
+    short = mobile && innerHeight <= 520 && innerWidth > innerHeight
+  const box = panel.getBoundingClientRect()
+  const top = short
+    ? 60
+    : !panel.hidden
+      ? 12
+      : Math.max(
+          $('stats').getBoundingClientRect().bottom,
+          $('layers').getBoundingClientRect().bottom,
+          mobile ? $('tools').getBoundingClientRect().bottom : 0,
+        )
+  const bottom = panel.hidden
+    ? innerHeight - $('dock').getBoundingClientRect().top
+    : mobile
+      ? box.height + 16
+      : 32
+  engine?.bounds(
+    top + 5,
+    bottom + 5,
+    0,
+    !panel.hidden && !mobile ? box.width + 24 : 0,
+  )
+}
+function change(next: Mode, n = 0) {
+  mode = next
+  floor = n
+  room = -1
+  close()
+  engine?.home()
+}
+function inspect(n: number) {
+  change('floor', n)
+}
+function manageFloors() {
+  open(
+    'manage',
+    'Этажи',
+    '<small>Выберите этаж для осмотра. Глаз скрывает ярус в разрезе.</small>' +
+      [7, 6, 5, 4, 3, 2, 1]
+        .map(
+          (n) =>
+            '<div class="layerRow">' +
+            btn('floor' + n, n + ' · ' + floorNames[n - 1]) +
+            '<button data-action="eye' +
+            n +
+            '" aria-label="' +
+            (hidden.has(n) ? 'Показать' : 'Скрыть') +
+            ' этаж ' +
+            n +
+            '" aria-pressed="' +
+            !hidden.has(n) +
+            '"><i data-lucide="' +
+            (hidden.has(n) ? 'eye-off' : 'eye') +
+            '"></i></button></div>',
+        )
+        .join('') +
+      btn('apply', 'Открыть разрез', 'primary') +
+      (hidden.size ? btn('all', 'Показать все этажи') : ''),
+  )
   icons()
 }
+function titleFor(id: number) {
+  const kind = kinds(w)[id]
+  if (w.works?.id === id) return 'Стройка · ' + names[w.works.kind]
+  const t = terraceIds.indexOf(id)
+  if (t >= 0 && kind >= 0) return projects[kind][0]
+  return names[kind] ?? 'Свободная терраса'
+}
+function roomList() {
+  open(
+    'rooms',
+    floor + ' этаж · ' + floorNames[floor - 1],
+    '<small>Коснитесь комнаты на модели или выберите сектор здесь.</small>' +
+      w.sectors
+        .slice((floor - 1) * 8, floor * 8)
+        .map((s, i) => {
+          const id = (floor - 1) * 8 + i
+          return btn(
+            'sector' + id,
+            i +
+              1 +
+              ' · ' +
+              titleFor(id) +
+              (s.kind >= 0 ? '<small>Ур. ' + s.level + '</small>' : ''),
+          )
+        })
+        .join('') +
+      btn('back' + floorSite(floor), 'Проект этажа'),
+  )
+}
+function showRoom(id: number, focus = true) {
+  mode = 'floor'
+  floor = floorForSector(id)
+  room = id
+  completedRoom = -1
+  update()
+  open(
+    'sector',
+    titleFor(id),
+    sectorHTML(w, id) + btn('rooms', 'Все секторы этажа'),
+  )
+  if (focus) engine?.focusRoom(id, innerWidth <= 980)
+}
 function update() {
-  layerUI()
-  const s = stats(w)
+  document.body.dataset.mode = mode
+  const inside = mode === 'cut' || mode === 'floor'
+  $('layers').hidden = !inside
+  $('tags').hidden = mode !== 'floor' && mode !== 'valley'
+  $('tags').classList.toggle('active', labels)
+  $('tags').setAttribute('aria-pressed', String(labels))
+  const pins = $('pins')
+  const html = !labels
+    ? ''
+    : mode === 'floor'
+      ? Array.from({ length: 8 }, (_, i) => {
+          const id = (floor - 1) * 8 + i
+          const title = titleFor(id)
+          const status =
+            terraceIds.includes(id) || w.works?.id === id
+              ? ''
+              : ' · ' + w.sectors[id].level
+          return btn('sector' + id, title + status, 'mapLabel')
+        }).join('')
+      : mode === 'valley'
+        ? places
+            .map((name, i) => btn('back' + (9 + i), name, 'mapLabel'))
+            .join('')
+        : ''
+  if (pins.dataset.key !== html) {
+    pins.innerHTML = html
+    pins.dataset.key = html
+  }
+  $('layers').innerHTML = inside
+    ? Array.from({ length: 7 }, (_, i) =>
+        btn(
+          'floor' + (i + 1),
+          String(i + 1),
+          floor === i + 1 ? 'active' : hidden.has(i + 1) ? 'off' : '',
+        ),
+      ).join('') + btn('all', floor ? 'Разрез' : 'Все')
+    : ''
+  $('details').hidden = !floor
+  $('details').innerHTML = floor
+    ? '<div>' +
+      btn('prev', '−') +
+      '<b>' +
+      floor +
+      ' · ' +
+      floorNames[floor - 1] +
+      '</b>' +
+      btn('rooms', 'Секторы', 'roomlist') +
+      btn('next', '+') +
+      '</div>'
+    : ''
+  const s = system(w)
   $('date').textContent = date(w.day)
-  $('stats').innerHTML = [
-    ['users', fmt(w.people), 'Жители'],
-    ['zap', fmt(s.power - s.load) + ' МВт', 'Запас мощности'],
+  const short = (n: number) =>
+    Math.abs(n) >= 10000 ? fmt(n / 1000) + 'к' : fmt(n)
+  const metrics: [string, string, string, boolean][] = [
+    ['users', fmt(w.people), 'Жители', false],
+    ['zap', fmt(s.power - s.load), 'Резерв мощности, МВт', s.load > s.power],
+    ['wheat', short(w.stock), 'Еда, тонны', s.dailyFood < 0],
     [
-      'wheat',
-      w.stock >= 10000 ? fmt(w.stock / 1000) + ' кт' : fmt(w.stock) + ' т',
-      'Запас еды',
+      'droplets',
+      fmt(s.water - s.thirst),
+      'Свободная вода, м³ в день',
+      s.thirst > s.water,
     ],
-    ['heart', s.happy + '%', 'Благополучие'],
+    ['heart', s.happy + '%', 'Благополучие', s.happy < 45],
   ]
+  $('stats').innerHTML = metrics
     .map(
-      ([icon, n, title]) =>
-        '<button aria-label="' +
+      ([icon, n, title, bad]) =>
+        '<button title="' +
+        title +
+        '" aria-label="' +
         title +
         ' ' +
         n +
-        '" data-action="balance"><i data-lucide="' +
+        '" data-action="economy" class="' +
+        (bad ? 'bad' : '') +
+        '"><i data-lucide="' +
         icon +
         '"></i>' +
         n +
@@ -341,51 +368,70 @@ function update() {
     pause: w.paused,
     normal: !w.paused && speed === 1,
     fast: !w.paused && speed > 1,
-    valley: !cut,
-    cut,
+    valley: mode === 'valley',
+    city: mode === 'city',
+    cut: inside,
   }))
     $(id).classList.toggle('active', on)
-  const id = pending(w),
-    j = w.job
-  const action = summary
-    ? 'log'
-    : j
-      ? 'job'
-      : finished >= 0
-        ? 'back' + finished
-        : id >= 0
-          ? 'choice'
-          : cut
-            ? 'sections'
-            : w.slots.length || innerHeight < 700 || zoom !== 1 || cx || cy
-              ? 'projects'
-              : ''
-  const wasHidden = $('notice').hidden
-  $('notice').hidden = cut && (layers.solo > 0 || action === 'sections')
-  if (cut && wasHidden !== $('notice').hidden) camera()
-  $('notice').innerHTML = action
+  const j = w.job,
+    b = w.works,
+    id = pending(w)
+  const wait = (ms: number) =>
+    Math.ceil(ms / 1000 / speed) + ' с' + (w.paused ? ' · пауза' : '')
+  let a = '',
+    label = '',
+    icon = 'hammer'
+  if (summary) {
+    a = 'log'
+    label = summary
+    icon = 'book-open'
+  } else if (j) {
+    a = 'job'
+    label = projects[j.kind][0] + ' · ' + wait(j.left)
+  } else if (b) {
+    a = 'sector' + b.id
+    label = names[b.kind] + ' · ' + wait(b.left)
+  } else if (completedRoom >= 0) {
+    a = 'sector' + completedRoom
+    label = 'Готово · ' + titleFor(completedRoom)
+  } else if (finished >= 0) {
+    a = 'back' + finished
+    label = 'Готово · Отзыв жителя'
+  } else if (id >= 0) {
+    a = 'choice'
+    label = 'Предложение жителей'
+    icon = 'messages-square'
+  } else if (mode === 'city') {
+    a = 'projects'
+    label =
+      w.slots.length === 0
+        ? 'Свободная терраса'
+        : w.slots.length < 3
+          ? 'Новый проект'
+          : 'Развитие города'
+  } else if (mode === 'valley') {
+    a = 'plots'
+    label = 'Участки долины'
+    icon = 'trees'
+  } else if (mode === 'cut') {
+    a = 'manage'
+    label = 'Выбрать этаж'
+    icon = 'layers'
+  }
+  $('notice').innerHTML = a
     ? btn(
-        action,
-        summary ||
-          (j
-            ? projects[j.kind][0] +
-              ' · ' +
-              Math.ceil(j.left / 1000 / speed) +
-              ' с' +
-              (w.paused ? ' · пауза' : '')
-            : finished >= 0
-              ? 'Готово · Отзыв жителя →'
-              : id >= 0
-                ? 'Предложение жителей →'
-                : cut
-                  ? 'Секции города →'
-                  : w.slots.length === 3
-                    ? 'Модернизация →'
-                    : 'Новый проект →'),
-        id >= 0 && !j && !summary ? 'primary' : '',
+        a,
+        '<i data-lucide="' +
+          icon +
+          '"></i>' +
+          label +
+          '<i data-lucide="chevron-right"></i>',
+        a === 'manage' || a === 'plots' ? 'secondary' : '',
       )
     : ''
-  pins()
+  icons()
+  engine?.sync(w, { mode, floor, hidden, selected: room }, quiet)
+  layout()
 }
 function btn(action: string, title: string, cls = '') {
   return (
@@ -411,39 +457,34 @@ function options(site: number) {
     )
     .join('')
 }
+
 function close() {
+  if (room >= 0 && mode === 'floor') engine?.home()
   view = ''
   panel.hidden = true
+  room = -1
   update()
 }
 function open(name: string, title: string, content: string) {
+  if (name !== 'sector' && room >= 0) {
+    room = -1
+    engine?.home()
+    engine?.sync(w, { mode, floor, hidden, selected: -1 }, quiet)
+  }
   view = name
   panel.hidden = false
   $('body').innerHTML = '<h2>' + title + '</h2>' + content
   panel.scrollTop = 0
+  layout()
 }
 function focus(i: number) {
-  if (i >= 9 && cut) {
-    cut = false
-    layerUI()
-    paint()
-  }
-  if (cut) {
+  if (i >= 9) {
+    change('valley')
+    engine?.focusLand(i - 9)
+  } else {
     inspect(floorOf(i))
-    return
+    if (i >= 6) engine?.focusRoom(terraceIds[i - 6], true)
   }
-  selected = i
-  zoom = i >= 9 ? 1.9 : 1.55
-  cx = sites[i][0]
-  cy =
-    sites[i][1] +
-    (innerHeight * 0.16) /
-      (Math.min(
-        innerHeight / (innerWidth >= 850 ? 680 : 895),
-        innerWidth / 420,
-      ) *
-        zoom)
-  camera()
 }
 function site(i: number) {
   finished = -1
@@ -474,6 +515,14 @@ function site(i: number) {
           ? btn('choice', 'Решить судьбу поймы', 'primary')
           : '') +
         btn('zoom', 'Приблизить'),
+    )
+    return
+  }
+  if (i >= 6 + w.slots.length && i !== 6 + w.slots.length) {
+    open(
+      'projects',
+      'Терраса пока закрыта',
+      btn('projects', 'К доступной террасе', 'primary'),
     )
     return
   }
@@ -526,7 +575,10 @@ function historyList(root?: number) {
             '</strong><br><span id="entry' +
             i +
             '"></span></p>' +
-            btn('goto' + e.site, 'К месту события ↗') +
+            btn(
+              e.sector === undefined ? 'goto' + e.site : 'sector' + e.sector,
+              'К месту события ↗',
+            ) +
             (root === undefined &&
             w.log.some((v, j) => j !== i && v.root === e.root)
               ? btn('chain' + e.root, 'Проследить цепочку')
@@ -537,76 +589,83 @@ function historyList(root?: number) {
   for (const { e, i } of list) $('entry' + i).textContent = e.text
   summary = ''
 }
-function action(a: string) {
+function action(a: string): void {
   const s = stats(w),
     j = w.job,
     id = pending(w)
+
+  if (a === 'research')
+    return open(
+      'research',
+      'Программы города',
+      researchHTML(w) + btn('economy', 'К службам'),
+    )
+  if (a.startsWith('adopt')) {
+    sync(w, Date.now(), speed)
+    adopt(w, Number(a.slice(5)))
+    save()
+    update()
+    refresh()
+    return
+  }
+  if (a.startsWith('sector')) return showRoom(+a.slice(6))
+  if (a.startsWith('econ-')) {
+    sync(w, Date.now(), speed)
+    const id = manage(w, a)
+    save()
+    update()
+    if (id < 0) return view === 'economy' ? refresh() : action('economy')
+    return showRoom(id, false)
+  }
+  if (a.startsWith('land')) {
+    focus(9 + Number(a.slice(4)))
+    return
+  }
+  if (a === 'plots')
+    return open(
+      'plots',
+      'Земля долины',
+      places
+        .map((v, i) => btn('back' + (9 + i), v + ' · ' + stages[stage(w, i)]))
+        .join(''),
+    )
+  if (a === 'rooms') return roomList()
   if (a.startsWith('floor')) return inspect(+a.slice(5))
   if (a.startsWith('eye')) {
     const n = +a.slice(3)
-    layers.solo = 0
-    if (layers.hidden.has(n)) layers.hidden.delete(n)
-    else if (layers.hidden.size < 6) layers.hidden.add(n)
-    else {
+    if (!toggleFloor(hidden, n)) {
       $('body').querySelector('small')!.textContent =
         'Оставьте видимым хотя бы один этаж.'
       return
     }
-    const scroll = panel.scrollTop
-    resetCamera()
-    layerUI()
-    manage()
-    panel.scrollTop = scroll
-    return
-  }
-  if (a.startsWith('room')) {
-    const room = level(w, layers.solo).sectors[+a.slice(4)]
-    site(room.site)
-    if (view === 'site') {
-      const heading = $('body').querySelector('h2')!
-      if (heading.textContent !== room.title)
-        heading.textContent = room.title + ' · ' + heading.textContent
-      const text = document.createElement('small')
-      text.textContent =
-        'Этаж ' +
-        layers.solo +
-        ' · Сектор ' +
-        (+a.slice(4) + 1) +
-        ' · Проекты относятся ко всей секции'
-      heading.after(text)
-    }
+    const y = panel.scrollTop
+    mode = 'cut'
+    floor = 0
+    room = -1
+    update()
+    manageFloors()
+    panel.scrollTop = y
     return
   }
   if (a === 'prev' || a === 'next')
-    return inspect(((layers.solo + (a === 'next' ? 0 : 5)) % 7) + 1)
-  if (a === 'apply') {
-    inspect(0)
-    return
-  }
-  if (a === 'manage') return manage()
+    return inspect(((floor + (a === 'next' ? 0 : 5)) % 7) + 1)
+  if (a === 'apply') return change('cut')
+  if (a === 'manage') return manageFloors()
   if (a === 'all') {
-    if (!layers.solo) {
-      if (!layers.hidden.size) layers.hidden.add(7)
-      else layers.hidden.clear()
-    }
-    inspect(0)
+    if (!floor || view === 'manage') hidden.clear()
+    return change('cut')
+  }
+  if (a === 'tags') {
+    labels = !labels
+    update()
     return
   }
   if (a === 'turn') {
-    layers.angle = -layers.angle
-    dirty = true
+    engine?.turn()
     return
   }
   if (a.startsWith('chain')) return historyList(+a.slice(5))
-  if (a.startsWith('goto')) {
-    const i = +a.slice(4)
-    cut = i < 9
-    layerUI()
-    paint()
-    focus(i)
-    close()
-    return
-  }
+  if (a.startsWith('goto')) return focus(+a.slice(4))
   if (a.startsWith('confirm')) {
     const k = +a.slice(7),
       why = reason(w, selected, k)
@@ -631,17 +690,14 @@ function action(a: string) {
     sync(w, Date.now(), speed)
     build(w, selected, +a.slice(5))
     save()
-    if (cut) layers.solo = floorOf(selected)
-    close()
-    resetCamera()
-    paint()
+    focus(selected)
     return
   }
   if (a.startsWith('pick')) {
     sync(w, Date.now(), speed)
     decide(w, +a[4], +a[5])
     save()
-    paint()
+
     close()
     return
   }
@@ -651,7 +707,6 @@ function action(a: string) {
       break
     case 'zoom':
       focus(selected)
-      close()
       break
     case 'choice':
       if (id >= 0)
@@ -701,20 +756,14 @@ function action(a: string) {
       if (w.slots.length < 3) site(6 + w.slots.length)
       else action('sections')
       break
-    case 'balance':
+
+    case 'economy':
       open(
-        a,
-        'Жизнь города',
-        `<p>Жители · ${fmt(w.people)} из ${fmt(s.capacity)} мест. ${w.people === s.capacity ? 'Жильё заполнено.' : s.load > s.power || s.imports >= 24 ? 'Заселение приостановлено.' : 'Приезжает 10 человек в день.'}</p>
- <p>Энергия · ${s.power} МВт генерации, ${fmt(s.load)} МВт спроса. ${s.load > s.power ? 'Экономия света. Добавьте ветряки или утеплите здания.' : 'Резерв ' + fmt(s.power - s.load) + ' МВт.'}</p>
- <p>Запас · ${fmt(w.stock)} т (+${fmt(Math.max(0, s.food - s.need))} т/день). За день город производит ${s.food} т и расходует ${fmt(s.need)} т. Поставки покрывают разницу · ${fmt(s.imports)} т/день.</p>
- <p>Благополучие · ${s.happy}%. База 72%, растёт от зелени, свободного жилья и транспорта. Экономия света снижает его на 10 пунктов.</p>
- <strong>Под поставки занято ${s.fields} из 3 полей</strong>` +
-          places
-            .map((v, i) =>
-              btn('back' + (9 + i), v + ' · ' + stages[stage(w, i)]),
-            )
-            .join(''),
+        'economy',
+        'Службы города',
+        btn('research', 'Программы города · ' + fmt(w.science) + ' иссл.') +
+          economyHTML(w) +
+          btn('sections', 'Проекты этажей'),
       )
       break
     case 'log':
@@ -724,7 +773,7 @@ function action(a: string) {
       open(
         a,
         'Настройки',
-        '<p>1 день здесь длится 4 минуты. За сутки пройдёт год. Вдали от города время идёт на 1× до семи суток. Пауза сохраняется.</p>' +
+        '<p>Ведите пальцем, чтобы вращать город и менять наклон. Сведите или разведите два пальца для масштаба, сдвиньте оба для переноса. На компьютере используйте колесо и Shift с перетаскиванием.</p><p>1 день здесь длится 4 минуты. За сутки пройдёт год. Вдали от города время идёт на 1× до семи суток. Пауза сохраняется.</p>' +
           btn('motion', 'Меньше движения · ' + (quiet ? 'да' : 'нет')) +
           btn('export', 'Экспорт JSON') +
           btn('import', 'Импорт JSON') +
@@ -733,7 +782,7 @@ function action(a: string) {
       break
     case 'motion':
       quiet = !quiet
-      dirty = true
+      update()
       action('settings')
       break
     case 'export': {
@@ -758,17 +807,14 @@ function action(a: string) {
 }
 function replace(next: typeof w) {
   finished = -1
-  layers.solo = 0
-  layers.hidden.clear()
+  completedRoom = -1
+  hidden.clear()
   w = next
   canSave = true
   summary = ''
   speed = 1
   resume()
-  cut = false
-  resetCamera()
-  paint()
-  close()
+  change('city')
 }
 const file = $('file') as HTMLInputElement
 file.onchange = async () => {
@@ -783,167 +829,59 @@ file.onchange = async () => {
   }
   file.value = ''
 }
-function resetCamera() {
-  zoom = 1
-  cx = cy = 0
-  camera()
-}
+
 main.onclick = (e) => {
   const b = (e.target as Element).closest('button')
   if (!b) return
   if (b.dataset.action) return action(b.dataset.action)
-  if (b.dataset.site) return site(+b.dataset.site)
   const id = b.id
   if (['pause', 'normal', 'fast', 'skip'].includes(id)) {
+    const previous = w.job,
+      work = w.works
     sync(w, Date.now(), speed)
     if (id === 'skip') {
-      finished = w.job?.site ?? -1
+      finished = -1
+      completedRoom = -1
       advance(w, rules.day * 30)
     } else {
       w.paused = id === 'pause'
-      frozen = performance.now() / 1000
       speed = id === 'fast' ? rules.fast : 1
     }
+    if (previous && !w.job) finished = previous.site
+    if (work && !w.works) completedRoom = work.id
     save()
-    paint()
     update()
     return
   }
-  if (id === 'cut' || id === 'valley') {
-    finished = -1
-    cut = id === 'cut'
-    layers.solo = 0
-    layerUI()
-    resetCamera()
-    paint()
-    close()
-    return
-  }
+  if (id === 'cut' || id === 'city' || id === 'valley') return change(id)
   if (id === 'hide') {
     main.hidden = true
     $('show').hidden = false
+    engine?.bounds(8, 8)
     return
   }
   if (id === 'close') return close()
-  if (id === 'home') {
-    resetCamera()
-    update()
-    return
-  }
+  if (id === 'home') return engine?.home()
   if (id === 'plus' || id === 'minus')
-    return magnify(
-      zoom * (id === 'plus' ? 1.35 : 1 / 1.35),
-      innerWidth / 2,
-      innerHeight / 2,
-    )
+    return engine?.magnify(id === 'plus' ? 1.3 : 1 / 1.3)
   action(id)
 }
 $('show').onclick = () => {
   main.hidden = false
   $('show').hidden = true
-}
-function clamp() {
-  cx = Math.max(-260, Math.min(260, cx))
-  cy = Math.max(-260, Math.min(210, cy))
-  camera()
-}
-function magnify(z: number, x: number, y: number) {
-  const prior = zoom
-  zoom = Math.min(3, Math.max(1, z))
-  if (zoom === 1) {
-    resetCamera()
-    update()
-    return
-  }
-  if (cut) {
-    cx += ((x - ox) / scale - cx) * (1 - prior / zoom)
-    cy += ((y - oy) / scale - cy) * (1 - prior / zoom)
-    clamp()
-    update()
-    return
-  }
-  cx += ((x - innerWidth / 2) / scale) * (1 - prior / zoom)
-  cy +=
-    ((y - innerHeight * (innerWidth >= 850 ? 0.59 : 0.61)) / scale) *
-    (1 - prior / zoom)
-  clamp()
-  update()
-}
-canvas.onwheel = (e) =>
-  magnify(zoom * Math.exp(-e.deltaY * 0.001), e.clientX, e.clientY)
-const touches = new Map<number, PointerEvent>()
-let moved = false
-function distance() {
-  const [a, b] = [...touches.values()]
-  return b ? Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) : 0
-}
-canvas.onpointerdown = (e) => {
-  canvas.setPointerCapture(e.pointerId)
-  touches.set(e.pointerId, e)
-  moved = touches.size > 1
-}
-canvas.onpointermove = (e) => {
-  const prev = touches.get(e.pointerId)
-  if (!prev) return
-  const dx = e.clientX - prev.clientX,
-    dy = e.clientY - prev.clientY
-  if (!moved && Math.hypot(dx, dy) < 6) return
-  moved = true
-  const d = distance()
-  touches.set(e.pointerId, e)
-  if (d) return magnify((zoom * distance()) / d, e.clientX, e.clientY)
-  cx -= dx / scale
-  cy -= dy / scale
-  clamp()
-}
-canvas.onpointercancel = (e) => {
-  touches.delete(e.pointerId)
-}
-canvas.onpointerup = (e) => {
-  touches.delete(e.pointerId)
-  if (moved) {
-    update()
-    return
-  }
-  if (main.hidden) return
-  if (!panel.hidden) return close()
-  const x = (e.clientX - ox) / scale,
-    y = (e.clientY - oy) / scale
-  if (cut) {
-    const hit = pick(hits, x, y)
-    if (layers.solo) {
-      if (hit) action('room' + hit.sector)
-    } else {
-      const n =
-        hit?.floor ??
-        visible(layers).find(
-          (n) =>
-            Math.abs(
-              y -
-                (4 - n) * 82 -
-                Math.tan((layers.angle * Math.PI) / 180) *
-                  0.265 *
-                  (x < -170 ? 0 : x),
-            ) < 41 && Math.abs(x) < 226,
-        )
-      if (n) inspect(n)
-    }
-    return
-  }
-  const i = sites.findIndex(
-    ([a, b, l], i) =>
-      Math.abs(x - a) <= l / 2 + 3 && Math.abs(y - b) < (i < 9 ? 21 : 34),
-  )
-  if (i < 0 || (i < 9 && i > 6 + w.slots.length)) return
-  if (i < 6 && !cut) {
-    $('cut').click()
-    return
-  }
-  site(i)
+  layout()
 }
 window.onresize = resize
+window.onkeydown = (e) => {
+  if (e.key === 'Escape') {
+    if (!panel.hidden) close()
+    else if (main.hidden) $('show').click()
+    else if (floor) change('cut')
+    else change('city')
+  }
+}
 function leave() {
-  sync(w, Date.now(), document.hidden ? 1 : speed)
+  sync(w, Date.now(), speed)
   speed = 1
   save()
 }
@@ -951,36 +889,50 @@ document.onvisibilitychange = () => {
   if (document.hidden) leave()
   else {
     resume()
-    paint()
     close()
   }
 }
 window.onpagehide = leave
+function refresh() {
+  const scroll = panel.scrollTop
+  const opened = Array.from(panel.querySelectorAll('details'), (d) => d.open)
+  if (view === 'economy') action('economy')
+  else if (view === 'research') action('research')
+  else if (view === 'sector') showRoom(room, false)
+  else if (view === 'job') {
+    if (w.job) action('job')
+    else site(selected)
+  } else return
+  panel.querySelectorAll('details').forEach((d, i) => {
+    if (i < opened.length) d.open = opened[i]
+  })
+  panel.scrollTop = scroll
+}
 setInterval(() => {
   if (document.hidden || w.paused) return
   const job = w.job,
+    work = w.works,
     day = w.day,
     n = w.log.length,
-    sec = Math.ceil((w.job?.left ?? 0) / 1000)
+    seconds = Math.ceil((job?.left ?? work?.left ?? 0) / 1000)
   sync(w, Date.now(), speed)
   if (job && !w.job) finished = job.site
-  if (day !== w.day || w.log.length !== n) {
+  if (work && !w.works) completedRoom = work.id
+  if (
+    day !== w.day ||
+    w.log.length !== n ||
+    seconds !== Math.ceil((w.job?.left ?? w.works?.left ?? 0) / 1000)
+  ) {
     save()
-    if (Math.floor(day / 15) !== Math.floor(w.day / 15) || w.log.length !== n)
-      paint()
     update()
-    if (view === 'job' && !w.job) site(selected)
-    else if (view === 'balance') {
-      const y = panel.scrollTop
-      action('balance')
-      panel.scrollTop = y
-    }
-  } else if (sec !== Math.ceil((w.job?.left ?? 0) / 1000)) {
-    dirty = true
-    update()
-    if (view === 'job') action('job')
+    refresh()
   }
 }, 200)
-resize()
 update()
-requestAnimationFrame(draw)
+resize()
+if (!engine)
+  open(
+    'webgl',
+    'Нужен WebGL 2',
+    '<p>Для объёмной модели откройте игру в браузере с аппаратным ускорением. Управление городом доступно через «Этажи» и «Службы».</p>',
+  )
